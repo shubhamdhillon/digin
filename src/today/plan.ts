@@ -1,0 +1,204 @@
+/*
+  What a day should look like, read from the setup answers and the plan.
+  Meals with times and dishes, the workout week, water and the numbers the
+  day maths needs. Nothing here is saved: it's rebuilt from the answers.
+*/
+import { buildPlan, maintenance } from '../onboarding/plan'
+import { containerMl, containerName, type Answers } from '../onboarding/answers'
+import type { PlanMeal } from '../lib/readPlan'
+
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
+export const WEEKDAYS: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+export const DAY_NAME: Record<Weekday, string> = {
+  mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday',
+}
+
+export type MealIcon = 'sun-horizon' | 'coffee' | 'bowl-food' | 'orange-slice' | 'cooking-pot' | 'moon-stars'
+export const MEAL_COLOR: Record<MealIcon, string> = {
+  'sun-horizon': '#F5A524', 'coffee': '#E0913A', 'bowl-food': '#FF7A1A',
+  'orange-slice': '#2FB344', 'cooking-pot': '#F0428A', 'moon-stars': '#9C88FF',
+}
+
+export interface MealPlan {
+  id: string
+  name: string
+  time: number        // minutes after midnight
+  dish: string        // what to eat, short
+  portions: string    // the items as written
+  kcal: number
+  icon: MealIcon
+}
+
+export interface WorkoutPlan { name: string; time: number; moves?: string[] }   // moves: the exercises, when the plan lists them
+
+export interface DayPlan {
+  meals: MealPlan[]
+  workout: WorkoutPlan | null   // null on a rest day
+}
+
+export interface Coach {
+  target: number       // calories a day
+  unit: number         // calories in one day of progress
+  workoutKcal: number  // one session
+  walkPerMin: number   // calories a minute of brisk walking
+  bottles: number
+  bottleWord: [string, string]
+  wake: number
+  sleep: number
+  workStart: number
+  workEnd: number
+  gymTime: number
+  workoutsMin: number  // fewest sessions a week the goal needs
+  plannedFinish?: string
+}
+
+/** Minutes since midnight. Times before 4 am belong to the evening before, so they count past 24:00. */
+const clampMin = (m: number) => { const t = ((Math.round(m) % 1440) + 1440) % 1440; return t < 240 ? t + 1440 : t }
+
+function iconFor(time: number): MealIcon {
+  if (time < 10 * 60 + 30) return 'sun-horizon'
+  if (time < 12 * 60 + 30) return 'coffee'
+  if (time < 15 * 60 + 30) return 'bowl-food'
+  if (time < 18 * 60 + 30) return 'orange-slice'
+  if (time < 21 * 60) return 'cooking-pot'
+  return 'moon-stars'
+}
+
+function timeOf(m: PlanMeal, a: Answers, i: number, n: number): number {
+  if (m.time && /^\d{1,2}:\d{2}$/.test(m.time)) {
+    const [h, min] = m.time.split(':').map(Number)
+    return clampMin(h * 60 + min)
+  }
+  switch (m.anchor) {
+    case 'before-gym': return clampMin(a.gymTime - 45)
+    case 'after-gym': return clampMin(a.gymTime + 90)
+    case 'morning': return clampMin(a.wake + 60)
+    case 'midday': return 13 * 60 + 30
+    case 'afternoon': return 17 * 60
+    case 'evening': return 19 * 60 + 30
+    case 'night': return clampMin(Math.min(a.sleep - 120, 22 * 60))
+    default: {
+      const first = a.wake + 60, last = Math.min(a.sleep - 120, 22 * 60)
+      return clampMin(first + ((last - first) * i) / Math.max(1, n - 1))
+    }
+  }
+}
+
+const mid = (r?: [number, number]) => (r ? Math.round((r[0] + r[1]) / 2) : undefined)
+
+/** "Breakfast (Post-Gym)" reads as "Breakfast" on a tile; the full name stays in the meal's sheet. */
+export const shortName = (name: string) => name.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim() || name
+
+/** The dish on a tile: the first two things, without the brackets that hold quantities and notes. */
+function shortDish(items: string[], options: string[]): string {
+  const clean = (t: string) => t.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()
+  const main = items.map(clean).filter(Boolean).slice(0, 2).join(', ')
+  if (!main && options.length) return clean(options[0])
+  return main
+}
+
+/** A supplement or drink with no calories is not a meal. */
+const isMeal = (m: PlanMeal) => !(m.calories && m.calories[1] < 40)
+
+function defaultMeals(a: Answers): Omit<MealPlan, 'kcal' | 'id'>[] {
+  const t = [clampMin(a.wake + 60), 13 * 60 + 30, 17 * 60, clampMin(Math.min(a.sleep - 150, 21 * 60))]
+  return [
+    { name: 'Breakfast', time: t[0], dish: '', portions: '', icon: iconFor(t[0]) },
+    { name: 'Lunch', time: t[1], dish: '', portions: '', icon: iconFor(t[1]) },
+    { name: 'Snack', time: t[2], dish: '', portions: '', icon: iconFor(t[2]) },
+    { name: 'Dinner', time: t[3], dish: '', portions: '', icon: iconFor(t[3]) },
+  ]
+}
+
+export function targetOf(a: Answers): number {
+  return Math.round(buildPlan(a).calories)
+}
+
+/** The numbers the day maths needs. */
+export function coachOf(a: Answers): Coach {
+  const target = targetOf(a)
+  const burn = maintenance(a)
+  const c = a.container ?? 'glass'   // the same fallback the plan uses for water
+  const plan = buildPlan(a)
+  return {
+    target,
+    unit: Math.max(250, Math.round(burn - target)),
+    workoutKcal: Math.round(3.3 * a.weight),
+    walkPerMin: 0.055 * a.weight,
+    bottles: Math.max(1, Math.round(plan.waterMl / containerMl[c])),
+    bottleWord: containerName[c],
+    // Bedtime after midnight counts past 24:00, like the app's day
+    wake: a.wake, sleep: a.sleep < 240 ? a.sleep + 1440 : a.sleep, workStart: a.workStart, workEnd: a.workEnd, gymTime: a.gymTime,
+    workoutsMin: 3,
+    plannedFinish: a.byDate,
+  }
+}
+
+const SPREAD: Record<number, Weekday[]> = {
+  1: ['mon'], 2: ['mon', 'thu'], 3: ['mon', 'wed', 'fri'], 4: ['mon', 'tue', 'thu', 'fri'],
+  5: ['mon', 'tue', 'wed', 'fri', 'sat'], 6: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'], 7: WEEKDAYS,
+}
+
+/** Which weekdays have a workout, and what it's called. */
+export function workoutWeek(a: Answers): Partial<Record<Weekday, string>> {
+  const week: Partial<Record<Weekday, string>> = {}
+  const written = a.planDetail?.workout ?? []
+  if (written.some(d => !d.rest)) {
+    for (const d of written) if (!d.rest) week[d.day] = tidyName(d.focus)
+    return week
+  }
+  const count = a.myWorkoutDays
+    ?? { none: 0, some: 2, regular: 4, lots: 5 }[a.workouts ?? 'none']
+  for (const d of SPREAD[Math.min(7, Math.max(0, count))] ?? []) week[d] = 'Workout'
+  return week
+}
+
+function tidyName(focus?: string): string {
+  const f = (focus ?? '').trim()
+  if (!f) return 'Workout'
+  const short = f.split(/[,(/]/)[0].trim()
+  const name = short.length > 18 ? 'Workout' : short
+  const cap = name.charAt(0).toUpperCase() + name.slice(1)
+  return /day$/i.test(cap) || /workout|cardio|run|walk|yoga/i.test(cap) ? cap : `${cap} day`
+}
+
+/** The plan for one weekday. */
+export function dayPlan(a: Answers, day: Weekday): DayPlan {
+  const coach = coachOf(a)
+  const written = (a.planDetail?.meals ?? []).filter(isMeal)
+  const rest = !workoutWeek(a)[day]
+  let meals: Omit<MealPlan, 'kcal' | 'id'>[]
+  let kcals: (number | undefined)[]
+  if (written.length) {
+    meals = written.map((m, i) => {
+      const time = timeOf(m, a, i, written.length)
+      const restDish = rest && m.restDay ? m.restDay : ''
+      return {
+        name: m.name?.trim() || `Meal ${i + 1}`,
+        time,
+        dish: restDish || shortDish(m.items, m.options),
+        portions: (restDish ? [restDish] : m.items).join(' · '),
+        icon: iconFor(time),
+      }
+    })
+    kcals = written.map(m => mid(m.calories))
+  } else {
+    meals = defaultMeals(a)
+    kcals = meals.map(() => undefined)
+  }
+  // Calories the plan didn't give are shared out of what's left of the day's target
+  const known = kcals.reduce<number>((s, k) => s + (k ?? 0), 0)
+  const unknown = kcals.filter(k => k === undefined).length
+  const share = unknown ? Math.max(0, coach.target - known) / unknown : 0
+  const withKcal = meals.map((m, i) => ({ ...m, kcal: Math.round(kcals[i] ?? share), id: `m${i}` }))
+    .sort((x, y) => x.time - y.time)
+  const name = workoutWeek(a)[day]
+  const moves = a.planDetail?.workout.find(w => w.day === day && !w.rest)?.exercises
+  return { meals: withKcal, workout: name ? { name, time: a.gymTime, ...(moves?.length ? { moves } : {}) } : null }
+}
+
+export const fmtTime = (m: number) => {
+  const h = Math.floor(m / 60) % 24, min = m % 60
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return `${h12}:${String(min).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
+}

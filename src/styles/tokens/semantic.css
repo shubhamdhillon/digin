@@ -1,0 +1,137 @@
+/*
+  Layer 2: semantic tokens.
+  Names say what a colour is FOR, not what it looks like.
+  Components only read these. Switching the whole app's
+  ground is one attribute: data-ground="charcoal" | "forest".
+*/
+@layer tokens {
+  :root,
+  [data-ground="charcoal"] {
+    --bg: var(--char-950);
+    --surface: var(--char-850);
+    --surface-border: var(--char-800);
+    --surface-lip: var(--char-lip);
+    --track: #2A2C36;
+    --text: var(--cream-50);
+    --text-muted: var(--grey-400);
+  }
+
+  [data-ground="forest"] {
+    --bg: var(--forest-950);
+    --surface: var(--forest-850);
+    --surface-border: var(--forest-800);
+    --surface-lip: var(--forest-lip);
+    --track: #1F3327;
+    --text: var(--cream-50);
+    --text-muted: var(--sage-400);
+  }
+
+  :root {
+    /* The Disc logo keeps its lime */
+    --brand: var(--lime-400);
+
+    /* Go forward: Continue, progress, done.
+       Lit from above: a lighter top, a thin bright top edge, a darker edge below. */
+    --action: var(--lav-400);
+    --action-low: var(--lav-500);
+    --action-lip: var(--lav-700);
+    --on-action: var(--lav-ink);
+    --action-edge: rgb(255 255 255 / 0.45);
+
+    /* Setup answers: quiet cards. One step above the ground,
+       no rim, no edge, so a list of five stays calm. */
+    --key-face: #18171A;
+    --key-line: #262429;   /* hairline around containers on the black ground */
+    --lift: 0 0 #0000;     /* soft shadow under containers; none on dark */
+    --key-chip: #26242A;   /* small things inside a container: tags, day circles */
+    --key-edge: var(--char-800);
+    --hint: var(--grey-500);
+    --rule: var(--char-850);
+
+    /* Your choice: an outline in the button's lavender, the row itself stays as it is (his call, 4 Dec) */
+    --choice: var(--lav-400);
+    --choice-surface: var(--key-face);
+    --choice-lip: var(--lav-700);
+    --choice-fill: var(--lav-400);
+    --on-choice: var(--lav-ink);
+    --label: var(--lav-400);
+
+    /* Lines and empty states inside containers */
+    --line-strong: #3A373F;   /* dashed drop box, day ring */
+    --box-line: #4A4750;      /* empty tick box */
+    --thumb-bg: #050406;
+    --doodle: #3A3D4C;
+    --art-page: #18171A;      /* reading-page illustration */
+    --art-page-line: #2E2C33;
+    --art-bar: #34323A;
+
+    /* Answer icons, one colour each, in this order */
+    --icon-1: var(--hue-coral);
+    --icon-2: var(--hue-lavender);
+    --icon-3: var(--hue-sky);
+    --icon-4: var(--hue-pink);
+    --icon-5: var(--hue-amber);
+    --icon: var(--icon-2);
+
+    /* Live numbers that react to answers */
+    --live: var(--purple-200);
+    --live-tint: rgb(183 166 255 / 0.14);
+
+    /* Something went wrong: wrong code, failed send */
+    --error: var(--coral-400);
+    --error-lip: var(--coral-600);
+    --error-text: var(--coral-300);
+    --error-ink: var(--coral-200);
+  }
+
+  /*
+    Light theme, option A (4 Dec). Off by default: the app is dark unless the
+    person picks Light in Profile settings, which sets data-theme="light" on <html>.
+    Warm off-white ground, white cards lifted by a soft shadow (no hairline),
+    chosen answer gets a pale lavender wash, deeper lavender for buttons.
+  */
+  :root[data-theme="light"],
+  :root[data-theme="light"] [data-ground] {
+    color-scheme: light;
+    --bg: #F7F5F1;
+    --surface: #FFFFFF;
+    --surface-border: #EFEBE5;
+    --surface-lip: #E2DDD5;
+    --track: #E9E5DE;
+    --text: #18161B;
+    --text-muted: #706B66;
+    --hint: #9C968F;
+    --rule: #EFEBE5;
+    --lift: 0 1px 2px rgb(40 30 20 / .05), 0 6px 18px rgb(40 30 20 / .06);
+
+    --action: var(--hue-lavender);
+    --action-low: #6A4FF2;
+    --action-lip: #4A33C7;
+    --on-action: #FFFFFF;
+    --action-edge: rgb(255 255 255 / 0.25);
+
+    --key-face: #FFFFFF;
+    --key-line: transparent;
+    --key-chip: #F1EEE9;
+    --key-edge: #EFEBE5;
+
+    --choice: var(--hue-lavender);
+    --choice-surface: #F1EEFF;
+    --choice-fill: var(--hue-lavender);
+    --on-choice: #FFFFFF;
+    --label: #6550EE;
+
+    --live: #6550EE;
+    --live-tint: rgb(120 94 255 / 0.10);
+    --error-text: #C23A2C;
+    --error-ink: #9E2B1F;
+
+    --line-strong: #D8D2C8;
+    --box-line: #CFC9BF;
+    --thumb-bg: #EFEBE5;
+    --doodle: #DDD7CD;
+    --art-page: #FFFFFF;
+    --art-page-line: #ECE7E0;
+    --art-bar: #EFEBE5;
+  }
+}

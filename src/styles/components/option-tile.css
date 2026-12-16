@@ -1,0 +1,59 @@
+@layer components {
+  .option-tile {
+    --tile-bg: var(--key-face);
+    --tile-ring: transparent;
+    --tile-height: 176px;
+    --tile-radius: var(--radius-lg);
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    height: var(--tile-height);
+    border-radius: var(--tile-radius);
+    background: var(--tile-bg);
+    box-shadow: inset 0 0 0 2px var(--tile-ring), var(--lift);
+    font-size: var(--size-18);
+    font-weight: var(--weight-bold);
+    transition: transform var(--dur-press) var(--ease-press);
+  }
+
+  .option-tile:active { transform: scale(.98); }
+
+  .option-tile[aria-pressed="true"] {
+    --tile-bg: var(--choice-surface);
+    --tile-ring: var(--choice);
+  }
+
+  .option-tile__art { display: grid; place-items: center; width: 40px; height: 40px; color: var(--icon); }
+  .option-tile__art svg { width: 40px; height: 40px; }
+  /* When the answer is a number (water: 250 ml), the number is the picture */
+  .option-tile__big { font-size: var(--size-30); font-weight: var(--weight-black); letter-spacing: -0.015em; line-height: 1; }
+  .option-tile__big small { margin-left: 3px; color: var(--text-muted); font-size: var(--size-16); font-weight: var(--weight-regular); letter-spacing: 0; }
+
+  .option-tile__tick {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--choice-fill);
+    color: var(--on-choice);
+    font-size: var(--size-14);
+    font-weight: var(--weight-black);
+  }
+  .option-tile__tick svg { width: 14px; height: 14px; }
+
+  .option-tile[aria-pressed="true"] .option-tile__tick { display: grid; }
+
+  .option-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-3);
+  }
+}

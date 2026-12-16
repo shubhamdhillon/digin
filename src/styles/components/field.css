@@ -1,0 +1,54 @@
+/* Text field: email and any other typed answer. */
+@layer components {
+  .field {
+    --field-bg: var(--surface);
+    --field-border: var(--surface-border);
+    --field-focus: var(--choice);
+    --field-height: 58px;
+    --field-radius: var(--radius-md);
+
+    width: 100%;
+    height: var(--field-height);
+    padding: 0 18px;
+    border-radius: var(--field-radius);
+    border: 2.5px solid var(--field-border);
+    background: var(--field-bg);
+    color: var(--text);
+    font-size: var(--size-18);
+    font-weight: var(--weight-heavy);
+    caret-color: var(--field-focus);
+    outline: none;
+  }
+  .field::placeholder { color: var(--text-muted); font-weight: var(--weight-bold); }
+  .field:focus { border-color: var(--field-focus); }
+
+  .field-note {
+    margin-top: 10px;
+    padding-left: 4px;
+    color: var(--text-muted);
+    font-size: var(--size-14);
+    font-weight: var(--weight-bold);
+  }
+  .field-note--error { color: var(--error-text); font-weight: var(--weight-heavy); }
+
+  .button:disabled {
+    --button-bg: var(--track);
+    --button-lip: var(--surface-lip);
+    --button-edge: transparent;
+    --button-text: var(--text-muted);
+  }
+  .button:disabled:active { transform: none; }
+
+  .text-link { padding: 0; color: var(--label); font-weight: var(--weight-heavy); white-space: nowrap; }
+
+  /* Sign-in choice: Google first, email as a quiet link under it */
+  .account-choice { display: flex; flex-direction: column; align-items: stretch; gap: 18px; }
+  .account-choice__alt { align-self: center; font-size: var(--size-15); }
+  .button--google {
+    --button-bg: #FFFFFF;
+    --button-text: #1F1F1F;
+    --button-edge: transparent;
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+  }
+  .button--google__mark { width: 20px; height: 20px; flex: none; }
+}

@@ -1,0 +1,85 @@
+@layer components {
+  .question {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow-y: auto;
+    /* Bottom: just clear of the home bar. When the keyboard is open,
+       --keyboard-pad lifts the button to sit right on top of it. */
+    --question-bottom: var(--keyboard-pad, max(20px, calc(env(safe-area-inset-bottom) + 6px)));
+    padding: max(62px, calc(env(safe-area-inset-top) + 20px)) 24px 0;
+  }
+
+  .question__top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 36px;
+  }
+
+  /* Back sits in a round chip, like Phantom */
+  .back-button {
+    position: relative;
+    flex: none;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--key-face);
+    box-shadow: inset 0 0 0 1px var(--key-line), var(--lift);
+  }
+
+  .back-button::before {
+    content: "";
+    flex: none;
+    display: block;
+    width: 9px;
+    height: 9px;
+    margin-left: 4px;
+    border-left: 2.5px solid var(--text);
+    border-bottom: 2.5px solid var(--text);
+    border-radius: 2px;
+    transform: rotate(45deg);
+  }
+  /* 44 x 44 tap area */
+  .back-button::after { content: ""; position: absolute; inset: -2px; }
+
+  /* Where you are: "Part 2 of 4 · Your day" */
+  .question__section {
+    margin-bottom: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--size-13);
+    font-weight: var(--weight-semibold);
+  }
+  .question__section i { font-style: normal; opacity: .6; }
+
+  .question__title {
+    margin-bottom: var(--space-2);
+    font-size: var(--size-28);
+    font-weight: var(--weight-heavy);
+    line-height: 1.15;
+    letter-spacing: -0.012em;
+  }
+
+  .question__title--alone { margin-bottom: 28px; }
+
+  .question__help {
+    margin-bottom: var(--space-6);
+    color: var(--text-muted);
+    font-size: var(--size-16);
+    font-weight: var(--weight-regular);
+    line-height: 1.4;
+  }
+
+  /* Stays in view at the bottom when a screen is longer than the phone */
+  .question__footer {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    padding: 24px 0 var(--question-bottom);
+    background: linear-gradient(transparent, var(--bg) 22px);
+  }
+}

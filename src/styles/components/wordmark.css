@@ -1,0 +1,12 @@
+/* The Dig In name (components/Wordmark.tsx). Size it by setting the width of whatever holds it.
+   His eyes are moved by the component itself, so any face can turn into any other. */
+@layer components {
+  :root {
+    /* Shared by the splash and the welcome screen so the name lands on the same spot */
+    --welcome-mark: 66px;
+    --welcome-top: 18px;
+  }
+  .wordmark { display: block; width: 100%; height: auto; overflow: visible; }
+  .wordmark__letters { fill: var(--wordmark-ink, var(--text)); }
+  .wordmark__eye { fill: var(--wordmark-eye, var(--hue-lavender)); }
+}

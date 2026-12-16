@@ -1,0 +1,444 @@
+/*
+  The signed-in app: Today and Journey, with the sheets they open.
+  Every tap is saved on the phone straight away, so nothing waits for signal.
+*/
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import { defaultAnswers, loadAnswers, type Answers } from '../onboarding/answers'
+import { Art, Check, Coin, Flag, WaterDrop, type ArtName } from '../today/Art'
+import { TodayView } from '../today/TodayView'
+import { Tour, type TourStep } from '../today/Tour'
+import { JourneyView } from '../today/JourneyView'
+import {
+  DaySheet, FoodSheet, MealSheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WorkoutSheet, type FoodEntry,
+} from '../today/sheets'
+import { Sheet, SheetButton, SheetHead } from '../today/Sheet'
+import { catOf, foodName, SIZES } from '../today/food'
+import { useFoodQueue } from '../today/useFoodQueue'
+import { dropVoice, type FoodRead } from '../lib/readFood'
+import { fmtTime, MEAL_COLOR, shortName } from '../today/plan'
+import {
+  addDays, dayLog, loadJournal, minutesNow, saveJournal, todayKey, withDay,
+  type DayLog, type Journal,
+} from '../today/log'
+import { evalDay, lower, makeCtx, owedWorkout } from '../today/score'
+import { navigate, useSwipeNav } from '../lib/swipeNav'
+
+type SheetState =
+  | { kind: 'meal'; key: string; id: string }
+  | { kind: 'food'; key: string; mode: 'swap' | 'extra' | 'ask'; mealId?: string; start?: string }
+  | { kind: 'workout'; key: string }
+  | { kind: 'rest'; key: string }
+  | { kind: 'water'; key: string }
+  | { kind: 'day'; key: string }
+  | { kind: 'week'; monday: string }
+  | { kind: 'walk'; key: string }
+  | { kind: 'plus' }
+  | { kind: 'night'; key: string; mealId?: string }
+  | { kind: 'extra'; key: string; index: number }
+
+interface ToastMsg { text: string; icon?: ArtName; color?: string; water?: number }
+interface Toast extends ToastMsg { undo?: () => void; id: number }
+
+const CACHE = (who: string) => `digin.setup.cache.${who || 'me'}`
+const TOUR = 'digin.tour.v1'
+
+function readCache(who: string): Answers | null {
+  try { const raw = localStorage.getItem(CACHE(who)); return raw ? { ...defaultAnswers, ...JSON.parse(raw) } : null } catch { return null }
+}
+function writeCache(who: string, a: Answers) {
+  try { localStorage.setItem(CACHE(who), JSON.stringify(a)) } catch { /* ignore */ }
+}
+const hasSetup = (a: Answers) => !!(a.goal || a.planSource || a.myNumbersSet)
+
+export default function Home({ who, preset, onSetUp }: { who: string; preset?: Answers; onSetUp: () => void }) {
+  const [a, setA] = useState<Answers | null | undefined>(preset ?? undefined)
+
+  useEffect(() => {
+    if (preset) return
+    const cached = readCache(who)
+    if (cached) setA(cached)
+    const fallback = () => { if (!cached) { const local = loadAnswers().answers; setA(hasSetup(local) ? local : null) } }
+    if (!supabase) { fallback(); return }
+    supabase.auth.getUser().then(({ data }) => {
+      const s = data.user?.user_metadata?.setup as Partial<Answers> | undefined
+      if (s) { const merged = { ...defaultAnswers, ...s }; setA(merged); writeCache(who, merged) }
+      else fallback()
+    }).catch(fallback)
+  }, [who, preset])
+
+  if (a === undefined) return <main className="home home--loading" aria-busy="true" />
+  if (a === null) {
+    return (
+      <main className="question">
+        <div className="question__top" />
+        <h1 className="question__title">Let's set up your plan</h1>
+        <p className="question__help">It takes a few minutes. Today fills in from it.</p>
+        <div className="question__footer"><button className="button" onClick={onSetUp}>Set up my plan</button></div>
+      </main>
+    )
+  }
+  return <HomeIn who={who} a={a} />
+}
+
+function HomeIn({ who, a }: { who: string; a: Answers }) {
+  const [clock, setClock] = useState(() => new Date())
+  const [j, setJ] = useState<Journal>(() => loadJournal(who))
+  const [tab, setTab] = useState<'today' | 'journey'>('today')
+  const [sheet, setSheetRaw] = useState<SheetState | null>(null)
+  const [closing, setClosing] = useState(false)
+  const closeToken = useRef(0)
+  const [fillKey, setFillKey] = useState<string | null>(null)
+  const [toast, setToast] = useState<Toast | null>(null)
+  const [justLit, setJustLit] = useState<Set<string>>(() => new Set())
+  // The first visit to Today gets a short tour, once
+  const [tourDone, setTourDone] = useState(() => { try { return localStorage.getItem(TOUR) === '1' } catch { return true } })
+  const endTour = useCallback(() => { setTourDone(true); try { localStorage.setItem(TOUR, '1') } catch { /* ignore */ } }, [])
+  const [tourReady, setTourReady] = useState(false)
+  useEffect(() => { const t = window.setTimeout(() => setTourReady(true), 700); return () => window.clearTimeout(t) }, [])
+  const jRef = useRef(j)
+  jRef.current = j
+  // A toast never sits on top of a sheet's buttons: opening a sheet clears it
+  const setSheet = (next: SheetState) => { closeToken.current++; setClosing(false); setToast(null); setSheetRaw(next) }
+
+  // The clock moves every half minute and whenever the app comes back to the front
+  useEffect(() => {
+    const tick = () => setClock(new Date())
+    const id = window.setInterval(tick, 30_000)
+    const vis = () => { if (document.visibilityState === 'visible') tick() }
+    document.addEventListener('visibilitychange', vis)
+    window.addEventListener('focus', tick)
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', vis); window.removeEventListener('focus', tick) }
+  }, [])
+
+  // Swiping in from the left leaves "Filling in" or goes from Journey back to Today
+  useSwipeNav({
+    back: fillKey ? () => setFillKey(null) : tab === 'journey' ? () => setTab('today') : undefined,
+  })
+
+  const today = todayKey(clock)
+  const ctx = useMemo(() => makeCtx(a, j, today, minutesNow(clock)), [a, j, today, clock])
+  const viewKey = fillKey ?? today
+
+  // Filling in only works for yesterday; it ends when the day moves on
+  useEffect(() => { if (fillKey && fillKey !== addDays(today, -1)) setFillKey(null) }, [fillKey, today])
+
+  /* Saving */
+  const lastAction = useRef(0)
+  const commit = useCallback((next: Journal) => { lastAction.current = Date.now(); saveJournal(who, next); setJ(next) }, [who])
+  const change = useCallback((key: string, fn: (d: DayLog) => DayLog, msg?: string | ToastMsg) => {
+    const before = jRef.current.days[key]
+    commit(withDay(jRef.current, key, fn))
+    if (msg) {
+      const id = Date.now()
+      const m = typeof msg === 'string' ? { text: msg } : msg
+      setToast({
+        id, ...m,
+        undo: () => {
+          const days = { ...jRef.current.days }
+          if (before) days[key] = before
+          else delete days[key]
+          commit({ ...jRef.current, days })
+          setToast(null)
+        },
+      })
+    }
+  }, [commit])
+  // Food saved before its calories were known gets finished here, quietly
+  const sheetRef = useRef(sheet)
+  sheetRef.current = sheet
+  const saveQuiet = useCallback((next: Journal) => { saveJournal(who, next); setJ(next) }, [who])
+  const onRead = useCallback((r: FoodRead) => {
+    if (sheetRef.current) return   // never over a sheet's buttons; the tile has updated anyway
+    setToast({ id: Date.now(), text: `${r.name ?? 'Food'} · about ${Math.round(r.kcal / 10) * 10} cal`, icon: catOf(r.cat).icon, color: catOf(r.cat).color })
+  }, [])
+  useFoodQueue(jRef, saveQuiet, onRead)
+
+  const light = useCallback((id: string) => {
+    setJustLit(s => new Set(s).add(id))
+    window.setTimeout(() => setJustLit(s => { const n = new Set(s); n.delete(id); return n }), 900)
+  }, [])
+
+  // Toasts leave after four seconds
+  useEffect(() => {
+    if (!toast) return
+    const t = window.setTimeout(() => setToast(cur => (cur?.id === toast.id ? null : cur)), 5000)
+    return () => window.clearTimeout(t)
+  }, [toast])
+
+  const at = () => minutesNow(new Date())
+  const mealOf = (key: string, id: string) => evalDay(ctx, key).plan.meals.find(m => m.id === id)
+  const mealName = (key: string, id: string) => shortName(mealOf(key, id)?.name ?? 'Meal')
+  const mealIcon = (key: string, id: string) => {
+    const m = mealOf(key, id)
+    return m ? { icon: m.icon as ArtName, color: MEAL_COLOR[m.icon] } : {}
+  }
+
+  /* Meals */
+  const mealDone = (key: string, id: string) => {
+    change(key, d => ({ ...d, meals: { ...d.meals, [id]: { status: 'done', at: key === today ? at() : evalDay(ctx, key).plan.meals.find(m => m.id === id)?.time ?? at() } } }),
+      { text: `${mealName(key, id)} marked as eaten`, ...mealIcon(key, id) })
+    light(`${key}:${id}`)
+  }
+  const mealClear = (key: string, id: string) => change(key, d => { const meals = { ...d.meals }; delete meals[id]; return { ...d, meals } })
+  const mealSkip = (key: string, id: string) =>
+    change(key, d => ({ ...d, meals: { ...d.meals, [id]: { status: 'skip', at: at() } } }), { text: `${mealName(key, id)} skipped`, ...mealIcon(key, id) })
+  const laterMsg = (): ToastMsg => ({ text: navigator.onLine === false ? "Saved. Calories will show once you're online." : 'Saved. Working out the calories.', icon: 'fork-knife', color: '#A19FAB' })
+  const mealSwap = (key: string, id: string, f: FoodEntry) =>
+    change(key, d => ({ ...d, meals: { ...d.meals, [id]: { status: 'swap', at: at(), ...f } } }),
+      f.pending ? laterMsg() : { text: `${mealName(key, id)} logged`, icon: catOf(f.cat).icon, color: catOf(f.cat).color })
+  const dismiss = (key: string, id: string) => change(key, d => ({ ...d, dismissed: [...(d.dismissed ?? []), id] }))
+
+  /* Workout */
+  const workoutName = (key: string) => {
+    const e = evalDay(ctx, key)
+    if (e.plan.workout) return e.plan.workout.name
+    const m = e.log.workout?.makeupFor
+    return m ? evalDay(ctx, m).plan.workout?.name ?? 'Workout' : 'Extra session'
+  }
+  const workoutSet = (key: string, status: 'done' | 'skip' | 'excused' | 'planned' | null, toastText?: string) => {
+    change(key, d => {
+      if (!status) { const rest = { ...d }; delete rest.workout; return rest }
+      return { ...d, workout: { ...(d.workout ?? {}), status, at: status === 'done' ? at() : d.workout?.at } }
+    }, toastText ? { text: toastText, icon: 'barbell', color: '#F2552C' } : undefined)
+    if (status === 'done') light(`${key}:workout`)
+  }
+
+  const act = {
+    mealTap: (id: string) => {
+      const l = dayLog(j, viewKey).meals[id]
+      if (!l) mealDone(viewKey, id)
+      else if (l.status === 'done') mealClear(viewKey, id)
+      else setSheet({ kind: 'meal', key: viewKey, id })
+    },
+    mealHold: (id: string) => {
+      setSheet({ kind: 'meal', key: viewKey, id })
+    },
+    workoutTap: () => {
+      const e = evalDay(ctx, viewKey)
+      const w = e.log.workout
+      if (e.plan.workout) {
+        if (!w) workoutSet(viewKey, 'done', `${workoutName(viewKey)} done`)
+        else if (w.status === 'done') workoutSet(viewKey, null)
+        else setSheet({ kind: 'workout', key: viewKey })
+      } else {
+        if (!w) setSheet({ kind: 'rest', key: viewKey })
+        else if (w.status === 'planned') workoutSet(viewKey, 'done', `${workoutName(viewKey)} done`)
+        else if (w.status === 'done') workoutSet(viewKey, 'planned')
+      }
+    },
+    workoutHold: () => {
+      const e = evalDay(ctx, viewKey)
+      if (!e.plan.workout && !e.log.workout) setSheet({ kind: 'rest', key: viewKey })
+      else setSheet({ kind: 'workout', key: viewKey })
+    },
+    waterTap: () => {
+      const n = dayLog(j, viewKey).water
+      const goal = ctx.coach.bottles
+      if (n >= goal + 4) return
+      const [one, many] = ctx.coach.bottleWord
+      change(viewKey, d => ({ ...d, water: d.water + 1 }), { text: `${n + 1} of ${goal} ${goal === 1 ? one : many}`, water: (n + 1) / goal })
+      if (n + 1 === goal) light(`${viewKey}:water`)
+    },
+    waterHold: () => setSheet({ kind: 'water', key: viewKey }),
+    dayTap: (key: string) => setSheet({ kind: 'day', key }),
+    exitFill: () => navigate('back', () => setFillKey(null)),
+    openJourney: () => navigate('forward', () => setTab('journey')),
+    extraOpen: (index: number) => setSheet({ kind: 'extra', key: viewKey, index }),
+  }
+
+  /* The night question, and the morning after. Only when nothing else is open. */
+  useEffect(() => {
+    if (sheet || fillKey || tab !== 'today' || !tourDone) return
+    // Never interrupt someone who is busy logging: wait until they've been still for a few seconds
+    const wait = Math.max(900, 6000 - (Date.now() - lastAction.current))
+    const t = window.setTimeout(() => {
+      const ask = (key: string, onlyPast: boolean): SheetState | null => {
+        if (key < ctx.j.start) return null
+        const e = evalDay(ctx, key)
+        const dismissed = e.log.dismissed ?? []
+        if (key !== today && !e.anyLogged) return null   // an empty day is filled in from its sheet, not asked meal by meal
+        const meal = e.plan.meals.find(m => !e.log.meals[m.id] && !dismissed.includes(m.id) && (!onlyPast || m.time <= ctx.now))
+        if (meal) return { kind: 'night', key, mealId: meal.id }
+        if (e.plan.workout && !e.log.workout && !dismissed.includes('workout') && (!onlyPast || e.plan.workout.time + 60 <= ctx.now)) return { kind: 'night', key }
+        return null
+      }
+      const yest = addDays(today, -1)
+      const next = ask(yest, false) ?? (ctx.now >= ctx.coach.sleep - 30 ? ask(today, true) : null)
+      if (next) setSheet(next)
+    }, wait)
+    return () => window.clearTimeout(t)
+  }, [ctx, sheet, fillKey, tab, today, tourDone])
+
+  // Closing slides the sheet away first; opening another sheet cancels that
+  function tourSteps(): TourStep[] {
+    const e = evalDay(ctx, today)
+    const [one] = ctx.coach.bottleWord
+    return [
+      { target: '.weekcard', radius: 26, title: 'Your week', line: 'Each square is a day. Tap one to see how it went.' },
+      { target: '.meals .tile', radius: 22, title: 'Your meals', line: 'Ate it? Tap it. Hold a meal for more options.' },
+      e.plan.workout
+        ? { target: '.pair .tile:first-child', radius: 22, title: 'Your workout', line: 'Trained? Tap it. Hold it for more options.' }
+        : { target: '.pair .tile:first-child', radius: 22, title: 'Rest days', line: 'No gym today. Tap it if you feel like training.' },
+      { target: '.pair .tile:nth-child(2)', radius: 22, title: 'Water', line: `Tap it every time you finish a ${one}.` },
+      { target: '.nav__add', radius: 30, title: 'Ate something extra?', line: 'Add it here. You can also ask before you eat.' },
+    ]
+  }
+
+  const close = () => {
+    const token = ++closeToken.current
+    setClosing(true)
+    window.setTimeout(() => { if (closeToken.current === token) { setSheetRaw(null); setClosing(false) } }, 200)
+  }
+
+  function renderSheet() {
+    if (!sheet) return null
+    switch (sheet.kind) {
+      case 'meal':
+        return <MealSheet ctx={ctx} dayKey={sheet.key} mealId={sheet.id} onClose={close}
+          onAte={() => { mealDone(sheet.key, sheet.id); close() }}
+          onUnmark={() => { mealClear(sheet.key, sheet.id); close() }}
+          onElse={() => setSheet({ kind: 'food', key: sheet.key, mode: 'swap', mealId: sheet.id })}
+          onSkip={() => { mealSkip(sheet.key, sheet.id); close() }} />
+      case 'food':
+        return <FoodSheet ctx={ctx} mode={sheet.mode} start={sheet.start}
+          title={sheet.mode === 'swap' && sheet.mealId ? `What did you have for ${lower(mealName(sheet.key, sheet.mealId))}?` : undefined}
+          onClose={close}
+          onPick={f => {
+            if (sheet.mode === 'swap' && sheet.mealId) mealSwap(sheet.key, sheet.mealId, f)
+            else {
+              change(sheet.key, d => ({ ...d, extras: [...d.extras, { ...f, at: at() }] }),
+                f.pending ? laterMsg() : { text: `${f.name ?? 'Extra'} logged`, icon: catOf(f.cat).icon, color: catOf(f.cat).color })
+              // Bring the new tile into view, so he sees where it went
+              window.setTimeout(() => { const el = document.querySelector('.home__scroll'); el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) }, 260)
+            }
+            close()
+          }} />
+      case 'workout': {
+        const e = evalDay(ctx, sheet.key)
+        if (!e.plan.workout) {
+          return (
+            <Sheet onClose={close} label="Back to a rest day?">
+              <SheetHead icon={<Art name="zzz" color="#9C88FF" size={40} />} title="Back to a rest day?" line={e.log.workout?.status === 'done' ? 'This removes the session you logged.' : 'No session today, then.'} />
+              <SheetButton kind="main" onClick={() => { workoutSet(sheet.key, null); close() }}>Yes, rest today</SheetButton>
+              <SheetButton kind="quiet" onClick={close}>Cancel</SheetButton>
+            </Sheet>
+          )
+        }
+        return <WorkoutSheet ctx={ctx} dayKey={sheet.key} onClose={close}
+          onDone={() => { workoutSet(sheet.key, 'done', `${workoutName(sheet.key)} done`); close() }}
+          onSkip={() => { workoutSet(sheet.key, 'skip', `${workoutName(sheet.key)} skipped`); close() }}
+          onExcuse={() => { workoutSet(sheet.key, 'excused', 'Marked as not feeling well'); close() }}
+          onUndo={() => { workoutSet(sheet.key, null); close() }} />
+      }
+      case 'rest': {
+        const owed = sheet.key === today ? owedWorkout(ctx) : null
+        return <RestSheet owed={owed} onClose={close} onYes={() => {
+          change(sheet.key, d => ({ ...d, workout: owed ? { status: 'planned', makeupFor: owed.key } : { status: 'planned' } }))
+          close()
+        }} />
+      }
+      case 'water': {
+        const n = dayLog(j, sheet.key).water
+        return <WaterSheet n={n} goal={ctx.coach.bottles} word={ctx.coach.bottleWord} onClose={close}
+          onRemove={() => { change(sheet.key, d => ({ ...d, water: Math.max(0, d.water - 1) })); close() }} />
+      }
+      case 'day':
+        return <DaySheet ctx={ctx} dayKey={sheet.key} onClose={close}
+          onWalk={() => setSheet({ kind: 'walk', key: sheet.key })}
+          onFill={() => { const k = sheet.key; setSheetRaw(null); setClosing(false); navigate('forward', () => { setFillKey(k); setTab('today') }) }} />
+      case 'week':
+        return <WeekSheet ctx={ctx} monday={sheet.monday} onClose={close} onDay={key => setSheet({ kind: 'day', key })} />
+      case 'walk':
+        return <WalkSheet ctx={ctx} dayKey={sheet.key} onClose={close}
+          onLog={min => { change(sheet.key, d => ({ ...d, walks: [...d.walks, { min, at: at() }] }), { text: `${min} min walk logged`, icon: 'sneaker-move', color: '#1AB18E' }); close() }} />
+      case 'plus':
+        return <PlusSheet onClose={close} onExtra={() => setSheet({ kind: 'food', key: today, mode: 'extra' })} onAsk={() => setSheet({ kind: 'food', key: today, mode: 'ask' })} />
+      case 'extra': {
+        const x = dayLog(j, sheet.key).extras[sheet.index]
+        if (!x) return null
+        const c = catOf(x.cat)
+        const name = foodName(x)
+        const remove = () => {
+          change(sheet.key, d => ({ ...d, extras: d.extras.filter((_, k) => k !== sheet.index) }), { text: `${x.name ?? 'Extra'} removed`, icon: c.icon, color: c.color })
+          if (x.pending?.voice) void dropVoice(x.pending.id)
+        }
+        // Nobody could read it: one tap to say it again, with his words still there
+        if (x.pending?.stuck) {
+          return (
+            <Sheet onClose={close} label={name}>
+              <SheetHead icon={<Art name={c.icon} color={c.color} size={40} />} title="Couldn't make this out" line={x.text ? `You wrote “${x.text}”.` : 'The recording wasn’t clear.'} />
+              <SheetButton kind="main" onClick={() => {
+                commit(withDay(jRef.current, sheet.key, d => ({ ...d, extras: d.extras.filter((_, k) => k !== sheet.index) })))
+                setSheet({ kind: 'food', key: sheet.key, mode: 'extra', start: x.text })
+              }}>Tell us again</SheetButton>
+              <SheetButton kind="quiet" onClick={() => { remove(); close() }}>Remove it</SheetButton>
+            </Sheet>
+          )
+        }
+        return (
+          <Sheet onClose={close} label={name}>
+            <SheetHead icon={<Art name={c.icon} color={c.color} size={40} />} title={name}
+              line={x.pending ? `Working out the calories. Logged at ${fmtTime(x.at % 1440)}.`
+                : x.name ? `About ${Math.round(x.kcal / 10) * 10} calories, logged at ${fmtTime(x.at % 1440)}.`
+                : `${SIZES[x.size ?? 1].label}, logged at ${fmtTime(x.at % 1440)}.`} />
+            {x.items && x.items.length > 1 && (
+              <div className="ds-rows fs-items">
+                {x.items.map((i, k) => <div key={k} className="ds-row"><b>{i.name}</b><span>{i.kcal.toLocaleString('en-IN')}</span></div>)}
+              </div>
+            )}
+            <SheetButton kind="main" onClick={() => { remove(); close() }}>Remove it</SheetButton>
+            <SheetButton kind="quiet" onClick={close}>Keep it</SheetButton>
+          </Sheet>
+        )
+      }
+      case 'night': {
+        const key = sheet.key, id = sheet.mealId
+        return <NightSheet ctx={ctx} dayKey={key} mealId={id} onClose={() => { dismiss(key, id ?? 'workout'); close() }}
+          onAte={() => { if (id) mealDone(key, id); close() }}
+          onElse={() => id && setSheet({ kind: 'food', key, mode: 'swap', mealId: id })}
+          onSkip={() => { if (id) mealSkip(key, id); close() }}
+          onLater={() => { dismiss(key, id ?? 'workout'); close() }}
+          onTrained={() => { workoutSet(key, 'done', `${workoutName(key)} done`); close() }}
+          onSkipWorkout={() => { workoutSet(key, 'skip', `${workoutName(key)} skipped`); close() }}
+          onUnwell={() => { workoutSet(key, 'excused', 'Marked as not feeling well'); close() }} />
+      }
+    }
+  }
+
+  return (
+    <main className="home">
+      <div className="home__scroll">
+        {tab === 'today'
+          ? <TodayView ctx={ctx} viewKey={viewKey} fill={!!fillKey} justLit={justLit} act={act} />
+          : <JourneyView ctx={ctx} onWeek={monday => setSheet({ kind: 'week', monday })} />}
+      </div>
+
+      <nav className="nav" aria-label="Main">
+        <button className={`nav__item ${tab === 'today' ? 'is-on' : ''}`} aria-label="Today" aria-current={tab === 'today' ? 'page' : undefined} onClick={() => { setTab('today') }}>
+          <Art name="home" color={tab === 'today' ? '#F4F1EA' : '#5E5B66'} size={28} />
+        </button>
+        <button className="nav__add" aria-label="Add food or ask before you eat" onClick={() => setSheet({ kind: 'plus' })}>
+          <Coin width={76} />
+        </button>
+        <button className={`nav__item ${tab === 'journey' ? 'is-on' : ''}`} aria-label="Journey" aria-current={tab === 'journey' ? 'page' : undefined} onClick={() => { setTab('journey'); setFillKey(null) }}>
+          <Flag size={30} color={tab === 'journey' ? '#F4F1EA' : '#5E5B66'} />
+        </button>
+      </nav>
+
+      <div className={`sheets ${closing ? 'is-closing' : ''}`}>{renderSheet()}</div>
+
+      {!tourDone && tourReady && tab === 'today' && !fillKey && !sheet && <Tour steps={tourSteps()} onDone={endTour} />}
+
+      {toast && (
+        <div className="toast" role="status" key={toast.id}>
+          {toast.water !== undefined ? <WaterDrop level={toast.water} size={22} />
+            : toast.icon ? <Art name={toast.icon} color={toast.color ?? '#AA9BF9'} size={22} />
+            : <Check size={14} color="#AA9BF9" />}
+          <span className="toast__text">{toast.text}</span>
+          {toast.undo && <button onClick={toast.undo}>Undo</button>}
+        </div>
+      )}
+    </main>
+  )
+}

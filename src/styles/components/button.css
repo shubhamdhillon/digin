@@ -1,0 +1,34 @@
+/*
+  Pressable button. Each part reads a component token,
+  so one button can be restyled without touching others.
+  Variants only swap tokens.
+*/
+@layer components {
+  .button {
+    --button-bg: var(--action);
+    --button-lip: var(--action-lip);
+    --button-edge: var(--action-edge);
+    --button-text: var(--on-action);
+    --button-height: 58px;
+    --button-radius: var(--radius-md);
+    --button-depth: var(--lip-md);
+
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: var(--button-height);
+    border-radius: var(--button-radius);
+    background: var(--button-bg);
+    color: var(--button-text);
+    box-shadow: none;
+    font-size: var(--size-18);
+    font-weight: var(--weight-heavy);
+    transition: transform var(--dur-press) var(--ease-press),
+                box-shadow var(--dur-press) var(--ease-press);
+  }
+
+  /* Flat since 4 Dec, his call. Pressed: shrinks a touch */
+  .button:active { transform: scale(.98); }
+}

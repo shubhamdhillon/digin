@@ -4,25 +4,29 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  define: {
+    __BUILD__: JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7)),
+  },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      injectRegister: false, // registered in src/lib/updates.ts, which also reloads on update
+      includeAssets: ['favicon-64.png', 'apple-touch-icon-v5.png'],
       manifest: {
-        name: 'Disc',
-        short_name: 'Disc',
-        description: 'India-first meal tracking',
-        theme_color: '#1C7C2E',
-        background_color: '#1C7C2E',
+        name: 'Dig In',
+        short_name: 'Dig In',
+        description: 'Give your goal a finish date. Your food and training, planned and kept.',
+        theme_color: '#050406',
+        background_color: '#050406',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
         icons: [
           { src: '/pwa-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/pwa-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

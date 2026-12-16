@@ -1,0 +1,30 @@
+/*
+  Disc styles: one entry point.
+  Cascade layers fix the order, so a later layer always wins
+  regardless of how specific a selector is:
+  reset → tokens → base → components → utilities
+
+  Tokens:     tokens/primitives.css (raw values) → tokens/semantic.css (what each is for)
+  Components: one file each, every visual setting exposed as a --component-* variable
+*/
+@layer reset, tokens, base, components, utilities;
+
+@import url("./base/reset.css");
+@import url("./tokens/primitives.css");
+@import url("./tokens/semantic.css");
+@import url("./base/typography.css");
+@import url("./components/button.css");
+@import url("./components/progress.css");
+@import url("./components/option-tile.css");
+@import url("./components/question.css");
+@import url("./components/wordmark.css");
+@import url("./components/splash.css");
+@import url("./components/welcome.css");
+@import url("./components/account.css");
+@import url("./components/field.css");
+@import url("./components/code-input.css");
+@import url("./components/install.css");
+@import url("./components/inputs.css");
+@import url("./components/plan.css");
+@import url("./components/desktop.css");
+@import url("./components/today.css");

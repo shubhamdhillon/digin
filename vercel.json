@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/make-plan.ts": { "maxDuration": 60 },
+    "api/read-food.ts": { "maxDuration": 30 },
+    "api/read-plan.ts": { "maxDuration": 60 }
+  }
+}

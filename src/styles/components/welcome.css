@@ -1,0 +1,94 @@
+@layer components {
+  .welcome {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100%;
+    padding: calc(env(safe-area-inset-top) + var(--welcome-top)) 20px max(20px, calc(env(safe-area-inset-bottom) + 6px));
+    background: var(--bg);
+    overflow-x: hidden;
+  }
+
+  /* The splash lands the name on this exact spot, so it is here from the first frame (no entrance) */
+  .welcome__mark { width: var(--welcome-mark); flex: none; }
+
+  /* The picture. Things inside are placed in percentages, so it scales as one piece. */
+  .welcome__art {
+    position: relative;
+    flex: none;
+    width: min(370px, 94vw, 46vh);
+    aspect-ratio: 390 / 320;
+    margin-block: auto;   /* the picture owns the top half; the words and buttons sit together at the bottom */
+    container-type: inline-size;
+  }
+  .welcome__thing { position: absolute; transform: translate(-50%, -50%) rotate(var(--turn)); }
+  .welcome__thing img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
+
+  /* Everything bursts out from the middle of the picture in one move, the flag a beat later.
+     Then each drifts a little so the picture stays alive. */
+  .welcome__thing img { animation: welcome-burst 640ms var(--d) cubic-bezier(.25, 1.35, .45, 1) both; }
+  .welcome__thing--flag img { animation: welcome-plant 720ms var(--d) both; transform-origin: 30% 100%; }
+  /* After it lands, each thing keeps doing its own small thing, at its own pace:
+     the bowl hops, the dumbbell gets lifted, the bottle tips, the flag waves. */
+  .welcome__float { animation: var(--idle) var(--idle-ms) calc(var(--d) + 760ms) infinite; }
+  .welcome__thing--bowl { --idle: welcome-hop; --idle-ms: 3.4s; }
+  .welcome__thing--bowl .welcome__float { transform-origin: 50% 100%; }
+  .welcome__thing--dumbbell { --idle: welcome-lift; --idle-ms: 2.3s; }
+  .welcome__thing--dumbbell .welcome__float { transform-origin: 80% 75%; animation-timing-function: ease-in-out; }
+  .welcome__thing--bottle { --idle: welcome-tip; --idle-ms: 2.9s; }
+  .welcome__thing--bottle .welcome__float { transform-origin: 40% 95%; animation-timing-function: ease-in-out; animation-direction: alternate; }
+  .welcome__thing--flag { --idle: welcome-wave; --idle-ms: 1.5s; }
+  .welcome__thing--flag .welcome__float { transform-origin: 28% 100%; animation-timing-function: ease-in-out; animation-direction: alternate; }
+
+  /* One big line that says what to do, then one small line that says what the app is */
+  .welcome__sub { margin-bottom: 28px; text-align: center; font-size: 16px; font-weight: var(--weight-bold); color: var(--text-muted); }
+  .welcome__title {
+    margin: 0 auto 10px;
+    max-width: 330px;
+    text-wrap: balance;
+    font-weight: var(--weight-black);
+    font-size: 34px;
+    line-height: 1.08;
+    letter-spacing: -.02em;
+    text-align: center;
+  }
+
+  .welcome__footer { width: 100%; padding-top: 12px; }
+  .welcome__footer .button { --button-height: 54px; font-size: var(--size-16); }
+  .welcome__second { margin-top: 12px; }
+  /* Testing aid: which version is on the phone. Remove before launch. */
+  .welcome__build { margin-top: 10px; text-align: center; color: var(--surface-border); font-size: 11px; font-weight: var(--weight-bold); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .welcome__thing img, .welcome__float { animation: none; }
+  }
+
+  @keyframes welcome-hop {
+    0%, 62%, 100% { transform: none; }
+    70% { transform: scale(1.04, .95); animation-timing-function: cubic-bezier(.2, .7, .4, 1); }
+    82% { transform: translateY(-13px) scale(.98, 1.03); animation-timing-function: cubic-bezier(.6, 0, .9, .5); }
+    92% { transform: scale(1.05, .94); }
+  }
+  @keyframes welcome-lift {
+    0%, 100% { transform: none; }
+    45%, 55% { transform: translateY(-15px) rotate(-11deg); }
+  }
+  @keyframes welcome-tip { from { transform: rotate(-7deg) translateY(1px); } to { transform: rotate(8deg) translateY(-3px); } }
+  @keyframes welcome-wave { from { transform: rotate(-3deg) skewY(-3deg); } to { transform: rotate(4deg) skewY(3deg); } }
+
+
+
+  @keyframes welcome-burst {
+    0% { opacity: 0; transform: translate(var(--from-x), var(--from-y)) scale(.12); }
+    30% { opacity: 1; }
+    100% { opacity: 1; transform: none; }
+  }
+  @keyframes welcome-plant {
+    0% { opacity: 0; transform: translate(var(--from-x), var(--from-y)) scale(.2) rotate(-16deg); animation-timing-function: cubic-bezier(.2, .8, .3, 1); }
+    46% { opacity: 1; transform: translate(0, 0) scale(1) rotate(9deg); }
+    62% { transform: rotate(-6deg); }
+    80% { transform: rotate(3deg); }
+    100% { opacity: 1; transform: none; }
+  }
+}

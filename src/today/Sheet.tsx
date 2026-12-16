@@ -1,0 +1,120 @@
+/*
+  A bottom sheet over a dimmed screen, like iOS.
+  Close it by dragging it down, tapping outside or pressing Escape; it slides away.
+  While a sheet is open, edge swipes for back and forward are off.
+*/
+import { useEffect, useRef, type ReactNode } from 'react'
+import { useSwipeNav } from '../lib/swipeNav'
+
+export function Sheet({ onClose, children, label, tall = false }: { onClose: () => void; children: ReactNode; label: string; tall?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const scrim = useRef<HTMLButtonElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  const leaving = useRef(false)
+  const opened = useRef(performance.now())
+  useSwipeNav({ block: true, dismiss: () => dismiss.current() })
+
+  /** Slide away, then close. */
+  const dismiss = useRef(() => {
+    const el = ref.current
+    if (leaving.current) return
+    leaving.current = true
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) { close.current(); return }
+    el.style.transition = 'transform 200ms cubic-bezier(0.4, 0, 1, 1)'
+    el.style.transform = 'translateY(110%)'
+    if (scrim.current) { scrim.current.style.transition = 'opacity 200ms'; scrim.current.style.opacity = '0' }
+    window.setTimeout(() => close.current(), 190)
+  })
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    // A field inside that focused itself (to bring up the keyboard) keeps the focus
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true })
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') dismiss.current() }
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('keydown', key)
+      // Hand focus back, unless the next sheet has already taken it (a text box that brought up the keyboard)
+      const now = document.activeElement
+      if (!now || now === document.body || ref.current?.contains(now) || !now.isConnected) prev?.focus?.({ preventScroll: true })
+    }
+  }, [])
+
+  // Drag down to close. Starts only from the top of the sheet's scroll, so long sheets still scroll.
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let y0 = 0, x0 = 0, dy = 0, active = false, dragging = false, lastY = 0, lastT = 0, vel = 0
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || leaving.current) { active = false; return }
+      // Dragging inside a text box selects text, it never closes the sheet
+      if ((e.target as Element).closest?.('textarea, input')) { active = false; return }
+      active = el.scrollTop <= 0
+      dragging = false
+      y0 = lastY = e.touches[0].clientY; x0 = e.touches[0].clientX; lastT = performance.now(); dy = 0; vel = 0
+    }
+    const onMove = (e: TouchEvent) => {
+      if (!active) return
+      const t = e.touches[0]
+      const d = t.clientY - y0, dx = t.clientX - x0
+      if (!dragging) {
+        if (d > 6 && d > Math.abs(dx)) { dragging = true; el.style.transition = 'none' }
+        else if (d < -4 || Math.abs(dx) > 10) { active = false; return }
+        else return
+      }
+      e.preventDefault()
+      const now = performance.now()
+      vel = (t.clientY - lastY) / Math.max(1, now - lastT)
+      lastY = t.clientY; lastT = now
+      dy = Math.max(0, d)
+      el.style.transform = `translateY(${dy}px)`
+      if (scrim.current) scrim.current.style.opacity = String(Math.max(0.15, 1 - dy / el.offsetHeight))
+    }
+    const onEnd = () => {
+      if (!active || !dragging) { active = false; return }
+      active = dragging = false
+      if (dy > el.offsetHeight * 0.25 || (vel > 0.5 && dy > 30)) dismiss.current()
+      else {
+        el.style.transition = 'transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1)'
+        el.style.transform = ''
+        if (scrim.current) { scrim.current.style.transition = 'opacity 240ms'; scrim.current.style.opacity = '' }
+      }
+    }
+    el.addEventListener('touchstart', onStart, { passive: true })
+    el.addEventListener('touchmove', onMove, { passive: false })
+    el.addEventListener('touchend', onEnd)
+    el.addEventListener('touchcancel', onEnd)
+    return () => {
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+      el.removeEventListener('touchcancel', onEnd)
+    }
+  }, [])
+
+  return (
+    <div className="sheet-layer">
+      <button className="sheet-scrim" aria-label="Close" tabIndex={-1} ref={scrim}
+        onClick={() => { if (performance.now() - opened.current > 400) dismiss.current() }} />
+      <div className={`sheet ${tall ? 'sheet--tall' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}>
+        <div className="sheet__grab" aria-hidden="true" />
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function SheetHead({ icon, title, line }: { icon?: ReactNode; title: string; line?: string }) {
+  return (
+    <div className="sheet__head">
+      {icon && <div className="sheet__icon">{icon}</div>}
+      <h2 className="sheet__title">{title}</h2>
+      {line && <p className="sheet__line">{line}</p>}
+    </div>
+  )
+}
+
+export function SheetButton({ kind = 'second', onClick, children }: { kind?: 'main' | 'second' | 'quiet'; onClick: () => void; children: ReactNode }) {
+  return <button className={`sheet-btn sheet-btn--${kind}`} onClick={onClick}>{children}</button>
+}

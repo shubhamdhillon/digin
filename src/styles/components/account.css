@@ -1,0 +1,45 @@
+/* Sign-in screens: Save your plan (their plan card) and Welcome back (him, moving).
+   Same order as the welcome screen: the picture owns the top, then the title, one line, the button. */
+@layer components {
+  .account { display: flex; flex-direction: column; }
+  .account__stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 24px 0 8px; }
+  .account__title { font-size: 32px; font-weight: var(--weight-black); line-height: 1.08; letter-spacing: -.02em; text-align: center; }
+  .account__sub { margin-top: 10px; text-align: center; font-size: 16px; font-weight: var(--weight-semibold); color: var(--text-muted); }
+  /* Clear of the home bar, like every other screen's button */
+  .account__footer { margin-top: 28px; padding-bottom: var(--question-bottom); }
+  .account__footer .button { --button-height: 54px; font-size: var(--size-16); }
+
+  /* Welcome back: he rises out of a faint glow that sits behind his lower half */
+  .hello { position: relative; width: 340px; max-width: 100%; height: 330px; display: flex; justify-content: center; align-items: flex-end; }
+  .hello__glow {
+    position: absolute; left: 50%; bottom: 10px; width: 360px; height: 200px; transform: translateX(-50%);
+    background: radial-gradient(closest-side, rgb(120 94 255 / .22), rgb(120 94 255 / .07) 55%, rgb(120 94 255 / 0));
+  }
+  .hello__him {
+    position: relative; width: 338px; flex: none; opacity: 0; will-change: transform;
+    -webkit-mask: linear-gradient(180deg, #000 58%, #0000 94%); mask: linear-gradient(180deg, #000 58%, #0000 94%);
+  }
+  .hello__him svg, .peek svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+  /* Save your plan: a card of their plan, another behind it, him peeking over the corner */
+  .save-card { position: relative; width: min(300px, 100%); margin-top: 64px; }
+  .save-card__peek { position: absolute; right: 8px; top: -78px; width: 112px; transform: rotate(6deg); }
+  .save-card__behind { position: absolute; left: 14px; right: 14px; top: 14px; bottom: -14px; border-radius: 24px; background: #121118; border: 1.5px solid #1F1E26; }
+  .save-card__card {
+    position: relative; border-radius: 24px; padding: 18px 18px 6px;
+    background: linear-gradient(180deg, #1C1A24, #141319); border: 1.5px solid #2A2833;
+    box-shadow: 0 40px 50px -14px rgb(0 0 0 / .8);
+  }
+  .save-card__head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 14px; border-bottom: 1.5px solid #24222C; }
+  .save-card__head b { font-size: 18px; font-weight: var(--weight-black); }
+  .save-card__head span {
+    font-size: 11px; font-weight: var(--weight-black); letter-spacing: .06em; text-transform: uppercase;
+    color: #B9ABFF; background: rgb(120 94 255 / .16); padding: 5px 10px; border-radius: 99px;
+  }
+  .save-card__row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1.5px solid #201E28; }
+  .save-card__row:last-child { border-bottom: 0; }
+  .save-card__icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: rgb(255 255 255 / .05); }
+  .save-card__icon svg { width: 18px; height: 18px; }
+  .save-card__label { flex: 1; font-size: 14px; font-weight: var(--weight-heavy); color: var(--text-muted); }
+  .save-card__value { font-size: 15px; font-weight: var(--weight-black); text-align: right; }
+}
