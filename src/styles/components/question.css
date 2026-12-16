@@ -4,10 +4,11 @@
     flex-direction: column;
     height: 100%;
     overflow-y: auto;
-    /* Bottom: just clear of the home bar. When the keyboard is open,
+    /* Top: 12px below the safe area (the status bar when installed, nothing in a browser tab).
+       Bottom: 20px above the home bar. When the keyboard is open,
        --keyboard-pad lifts the button to sit right on top of it. */
-    --question-bottom: var(--keyboard-pad, max(20px, calc(env(safe-area-inset-bottom) + 6px)));
-    padding: max(62px, calc(env(safe-area-inset-top) + 20px)) 24px 0;
+    --question-bottom: var(--keyboard-pad, calc(var(--safe-bottom) + 20px));
+    padding: calc(var(--safe-top) + 12px) 20px 0;
   }
 
   .question__top {

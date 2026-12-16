@@ -21,6 +21,10 @@
   }
 
   .app {
+    /* The device's safe areas: 0 in a browser tab, the status bar and home bar when installed.
+       Screens space themselves from these; the laptop frame sets its own (desktop.css). */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
     position: relative;
     height: 100%;
     overflow: hidden;
