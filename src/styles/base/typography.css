@@ -20,6 +20,16 @@
     html { height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
   }
 
+  /* Scrollbars, everywhere in the app. Touch screens: hidden (scrolling still works).
+     Mouse or trackpad: thin and dark, so it's there when needed without drawing the eye. */
+  @media (pointer: coarse) {
+    * { scrollbar-width: none; }
+    *::-webkit-scrollbar { display: none; }
+  }
+  @media (pointer: fine) {
+    * { scrollbar-width: thin; scrollbar-color: var(--surface-border) transparent; }
+  }
+
   .app {
     /* The device's safe areas: 0 in a browser tab, the status bar and home bar when installed.
        Screens space themselves from these; the laptop frame sets its own (desktop.css). */

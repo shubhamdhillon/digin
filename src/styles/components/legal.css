@@ -1,0 +1,32 @@
+/* Privacy policy and terms (screens/Legal.tsx): reading text on the setup-screen layout.
+   Title: question__title. Headings and bold lead-ins: --text. Body: --text-muted. Date: --hint. */
+@layer components {
+  .legal {
+    padding-bottom: calc(var(--safe-bottom) + var(--space-8));
+    color: var(--text-muted);
+    font-size: var(--size-15);
+    font-weight: var(--weight-regular);
+    line-height: 1.6;
+    /* Reading text: let people select and copy it, unlike the rest of the app */
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .legal .question__top { margin-bottom: var(--space-6); }
+  .legal__date { color: var(--hint); font-size: var(--size-13); }
+  .legal__date + p { margin-top: var(--space-5); }
+
+  /* More room above a heading than below, so each heading reads with its own section */
+  .legal h2 {
+    margin: var(--space-8) 0 var(--space-2);
+    color: var(--text);
+    font-size: var(--size-17);
+    font-weight: var(--weight-bold);
+    line-height: 1.3;
+  }
+  .legal p + p, .legal ul + p, .legal p + ul { margin-top: var(--space-3); }
+  .legal ul { margin: 0; padding-left: var(--space-5); list-style: disc; }
+  .legal li + li { margin-top: var(--space-2); }
+  .legal b { color: var(--text); font-weight: var(--weight-semibold); }
+  /* There's no link token yet, so links are primary text, underlined */
+  .legal a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+}
