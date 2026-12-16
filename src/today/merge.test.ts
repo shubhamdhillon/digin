@@ -53,6 +53,18 @@ describe('a meal\'s rows on two devices', () => {
     expect(rowsOf(mergeJournal(removed, edited)).find(r => r.id === 'x1')?.kcal).toBe(120)
   })
 
+  test('one changes a plan line\'s words, the other strikes another line: both are kept', () => {
+    const { a, b } = shared()
+    const a2 = stampJournal(a, withMeal(a, meal([
+      { ...rowsOf(a)[0], struck: 2000 }, { id: 'v1', text: 'apple', for: 'p0' }, rowsOf(a)[1],
+    ])), 2000)
+    const b2 = stampJournal(b, withMeal(b, meal(rowsOf(b).map(r => (r.id === 'p1' ? { ...r, struck: 2100 } : r)))), 2100)
+    const merged = rowsOf(mergeJournal(a2, b2))
+    expect(merged.find(r => r.id === 'p0')?.struck).toBe(2000)
+    expect(merged.find(r => r.id === 'v1')?.for).toBe('p0')
+    expect(merged.find(r => r.id === 'p1')?.struck).toBe(2100)
+  })
+
   test('the newer change to the same row wins', () => {
     const { a, b } = shared()
     const a2 = stampJournal(a, withMeal(a, meal(rowsOf(a).map(r => (r.id === 'p1' ? { ...r, struck: 2000 } : r)))), 2000)

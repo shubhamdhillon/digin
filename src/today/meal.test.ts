@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
-  changed, eatenDish, eatenLine, linkStruck, mealTotal, needsLine, plannedRows, readMeal, rowsFromRead, splitItem, withKept, type MealView,
+  changed, editLine, eatenDish, eatenLine, inPlace, linkStruck, mealTotal, needsLine, plannedRows, putBack, readMeal, rowsFromRead, splitItem,
+  withKept, type MealView,
 } from './meal'
 import type { Journal, MealItem, MealLog } from './log'
 
@@ -120,6 +121,65 @@ describe('rows', () => {
     expect(again.j).toBe(known)
     expect(again.rows[2].kcal).toBe(100)
     expect(withKept(v.rows, known.itemKcal)[2].kcal).toBe(100)
+  })
+})
+
+describe('a plan line he changed', () => {
+  const edited = () => {
+    const { rows, version } = editLine(fresh().rows, 'p2', '1 besan laddoo', 5)
+    return { view: { ...fresh(), rows }, version: version! }
+  }
+
+  test('the line is struck and his version takes its place, read for calories', () => {
+    const { view, version } = edited()
+    expect(view.rows.find(r => r.id === 'p2')?.struck).toBe(5)
+    expect(version).toMatchObject({ text: '1 besan laddoo', for: 'p2' })
+    expect(version.pending).toBeDefined()
+    expect(inPlace(view.rows, false).map(r => r.id)).toEqual(['p0', 'p1', version.id, 'p3'])
+    expect(changed(view)).toBe(true)
+  })
+
+  test('its total: the plan minus the line, plus his version', () => {
+    const { view, version } = edited()
+    const waiting = withKept(view.rows, { 'curd (1 packet)': { kcal: 100 } })
+    expect(mealTotal({ ...view, rows: waiting })).toMatchObject({ kcal: 450, calculating: 1 })
+    const read = waiting.map(r => (r.id === version.id ? rowsFromRead(r, { cat: 'sweets', kcal: 180, items: [{ name: 'Besan laddoo', kcal: 180 }] })[0] : r))
+    expect(mealTotal({ ...view, rows: read })).toMatchObject({ kcal: 550 - 100 + 180, approx: true, calculating: 0 })
+    expect(eatenDish({ ...view, rows: read })).toBe('Canteen rice, Dal or sabzi')
+  })
+
+  test('putting it back: the plan as it was, nothing changed', () => {
+    const { view } = edited()
+    const back = putBack(view.rows, 'p2')
+    expect(back).toEqual(plannedRows(lunch))
+    expect(mealTotal({ ...view, rows: back })).toMatchObject({ kcal: 550, approx: false })
+    expect(changed({ ...view, rows: back })).toBe(false)
+  })
+
+  test('one change with several foods: all in the line\'s place, and one put back removes them all', () => {
+    const { view, version } = edited()
+    const split = view.rows.flatMap(r => (r.id === version.id
+      ? rowsFromRead(r, { cat: 'home', kcal: 290, items: [{ name: 'Dal', kcal: 110 }, { name: 'Roti', kcal: 180 }] }) : [r]))
+    expect(split.filter(r => r.for === 'p2')).toHaveLength(2)
+    expect(inPlace(split, false).map(r => r.name ?? r.id)).toEqual(['p0', 'p1', 'Dal', 'Roti', 'p3'])
+    expect(putBack(split, 'p2')).toEqual(plannedRows(lunch))
+  })
+
+  test('removing his version leaves the line struck', () => {
+    const { view, version } = edited()
+    const left = view.rows.filter(r => r.id !== version.id)
+    expect(left.find(r => r.id === 'p2')?.struck).toBe(5)
+    expect(inPlace(left, false).map(r => r.id)).toEqual(['p0', 'p1', 'p2', 'p3'])
+  })
+
+  test('done without changing the words changes nothing', () => {
+    const rows = fresh().rows
+    expect(editLine(rows, 'p2', ' Curd (1 packet) ').rows).toBe(rows)
+  })
+
+  test('under Something else his version stays on the list', () => {
+    const { view, version } = edited()
+    expect(inPlace(view.rows, true).map(r => r.id)).toEqual([version.id])
   })
 })
 

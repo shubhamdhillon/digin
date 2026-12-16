@@ -37,6 +37,42 @@ export const rowAmount = (r: MealItem) => (r.plan ? splitItem(r.text).amount : u
 export const plannedRows = (m: Pick<MealPlan, 'items'>): MealItem[] =>
   m.items.map((text, i) => ({ id: `p${i}`, text, plan: true }))
 
+/** The rows in the order they're shown: his version of a plan line takes that line's place,
+    and the line itself is hidden, unless keep() says it still needs showing. With the plan off, only his rows. */
+export function inPlace(rows: MealItem[], planOff: boolean, keep: (line: MealItem) => boolean = () => false): MealItem[] {
+  const mine = rows.filter(r => !r.plan)
+  if (planOff) return mine
+  const lines = new Set(rows.filter(r => r.plan).map(r => r.id))
+  const out: MealItem[] = []
+  for (const r of rows.filter(x => x.plan)) {
+    const versions = mine.filter(x => x.for === r.id)
+    if (!versions.length || keep(r)) out.push(r)
+    out.push(...versions)
+  }
+  return [...out, ...mine.filter(x => !x.for || !lines.has(x.for))]
+}
+
+/** He changed a plan line's words: the line is struck, and his version (read for calories) takes its place. */
+export function editLine(rows: MealItem[], lineId: string, words: string, now = Date.now()): { rows: MealItem[]; version?: MealItem } {
+  const line = rows.find(r => r.id === lineId)
+  const text = words.trim()
+  if (!line?.plan || !text || text === line.text.trim()) return { rows }
+  const version: MealItem = { id: newId(), text, for: lineId, pending: { id: newId(), since: now } }
+  const out = rows.flatMap(r => (r.id === lineId ? [{ ...bareRow(r), struck: now }, version] : [r]))
+  return { rows: out, version }
+}
+
+/** The plan's line back as it was: his versions of it go, and it's no longer struck. */
+export function putBack(rows: MealItem[], lineId: string): MealItem[] {
+  return rows.filter(r => r.for !== lineId).map(r => (r.id === lineId ? bareRow(r) : r))
+}
+
+/** A row without its number or strike, so it can be read (or entered) again. */
+export function bareRow(r: MealItem): MealItem {
+  const { kcal: _k, own: _o, pending: _p, struck: _s, ...rest } = r
+  return rest
+}
+
 /** The key a plan line's calories are kept under: its words, in lower case, single-spaced. */
 export const itemKey = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ')
 
@@ -129,7 +165,7 @@ export function eatenLine(t: Total): { text: string; tone?: 'busy' | 'needs' } {
 
 /** What he actually ate, short: the first two things, without brackets. */
 export function eatenDish(v: MealView): string {
-  return counted(v).eaten.map(rowName).map(n => n.replace(/\s*\([^)]*\)/g, '').trim()).filter(Boolean).slice(0, 2).join(', ')
+  return inPlace(v.rows, v.planOff).filter(r => !r.plan || !r.struck).map(rowName).map(n => n.replace(/\s*\([^)]*\)/g, '').trim()).filter(Boolean).slice(0, 2).join(', ')
 }
 
 /* ---------- The reader's answer ---------- */
@@ -145,7 +181,9 @@ export function rowsFromRead(r: MealItem, read: Read): MealItem[] {
   if (read.items.length <= 1) {
     return [{ ...strip(r), text: r.text || read.heard || '', name: read.items[0]?.name ?? read.name, kcal: sum, cat: read.cat }]
   }
-  return read.items.map((i, k) => ({ id: k === 0 ? r.id : newId(), text: i.name, name: i.name, kcal: Math.round(i.kcal), cat: read.cat }))
+  return read.items.map((i, k) => ({
+    id: k === 0 ? r.id : newId(), text: i.name, name: i.name, kcal: Math.round(i.kcal), cat: read.cat, ...(r.for ? { for: r.for } : {}),
+  }))
 }
 
 /* ---------- Plan lines' kept calories ---------- */

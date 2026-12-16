@@ -16,7 +16,7 @@ import { newId } from './merge'
 import { evalDay, type Ctx } from './score'
 import { getDraft, putDraft, readRow, useDraft, type Draft, type Editing } from './drafts'
 import {
-  changed, counted, fmtKcal, mealTotal, needsLine, readMeal, rowAmount, rowName, rowState, withKept, type MealView,
+  bareRow, changed, counted, editLine, fmtKcal, inPlace, mealTotal, needsLine, putBack, readMeal, rowAmount, rowName, rowState, withKept, type MealView,
 } from './meal'
 import { canRecord, dropVoice, saveVoice, startRecording, type Recording } from '../lib/readFood'
 
@@ -38,11 +38,7 @@ export interface MealActions {
 const MAX_TALK = 30
 const STEP = 10
 
-/** A row without its number, so it can be read (or entered) again. */
-function bare(r: MealItem): MealItem {
-  const { kcal: _k, own: _o, pending: _p, struck: _s, ...rest } = r
-  return rest
-}
+const bare = bareRow
 
 export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }: {
   ctx: Ctx; who: string; dayKey: string; mealId: string; startElse?: boolean; onClose: () => void; act: MealActions
@@ -159,7 +155,12 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
     setRows(next)
     if (!logged && counted({ rows: next, planOff: view.planOff }).struck.some(x => x.id === r.id)) act.askKcal(r.text)
   }
-  const unstrike = (r: MealItem) => setRows(view.rows.map(x => (x.id === r.id ? bare(x) : x)))
+  /** The plan's line back: struck or changed, it returns as written, and his versions of it go. */
+  const unstrike = (r: MealItem) => {
+    for (const x of view.rows) if (x.for === r.id && x.pending?.voice) void dropVoice(x.pending.id)
+    setDraftAndRows(putBack(view.rows, r.id), { edit: undefined })
+  }
+  /** Removes his row. A version of a plan line goes, and the line stays struck. */
   const remove = (r: MealItem) => {
     if (r.pending?.voice) void dropVoice(r.pending.id)
     setDraftAndRows(view.rows.filter(x => x.id !== r.id), { edit: undefined })
@@ -169,6 +170,16 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
 
   function finish(r: MealItem, ed: Editing) {
     const words = ed.text.trim()
+    // A plan line with new words: struck, and his version takes its place (read for calories)
+    if (r.plan && words && words !== r.text.trim()) {
+      const { rows: next, version } = editLine(view.rows, r.id, words)
+      setDraftAndRows(next, { edit: undefined })
+      if (!logged && version) {
+        readRow(who, version)
+        if (counted({ rows: next, planOff: view.planOff }).struck.some(x => x.id === r.id)) act.askKcal(r.text)
+      }
+      return
+    }
     let next: MealItem
     if (ed.own && ed.kcal !== undefined) {
       if (r.pending?.voice) void dropVoice(r.pending.id)
@@ -200,8 +211,8 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
     }
   }
 
-  const planned = view.planOff ? [] : rows.filter(r => r.plan)
-  const added = rows.filter(r => !r.plan)
+  // A plan line replaced by his version is hidden, unless its own number still needs him
+  const shown = inPlace(rows, view.planOff, r => countedStruck.has(r.id) && rowState(r) === 'needs')
   const line = l ? `${l.status === 'skip' ? 'Skipped' : 'Logged'} ${fmtTime(l.at % 1440)}` : undefined
   const main = view.planOff ? 'Log meal' : changed(view) ? 'Log with changes' : 'Ate this'
 
@@ -215,19 +226,26 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   }
 
   const renderRow = (r: MealItem) => {
-    if (edit?.id === r.id) return <EditRow key={r.id} r={r} ed={edit} boxRef={editBox} canRetry={!!r.pending?.stuck && (!!r.text.trim() || !!r.pending.voice || r.plan === true)}
-      onChange={setEdit} onDone={() => finish(r, edit)} onRemove={r.plan ? undefined : () => remove(r)} onRetry={() => retry(r)} />
+    if (edit?.id === r.id) {
+      // A plan line has no number of its own, unless it's struck and its number counts
+      const number = !r.plan || countedStruck.has(r.id)
+      const onRemove = !r.plan ? () => remove(r) : !r.struck ? () => { strike(r); setDraft({ edit: undefined }) } : undefined
+      return <EditRow key={r.id} r={r} ed={edit} boxRef={editBox} number={number} canRetry={number && !!r.pending?.stuck && (!!r.text.trim() || !!r.pending.voice || r.plan === true)}
+        onChange={setEdit} onDone={() => finish(r, edit)} onRemove={onRemove} onRetry={() => retry(r)} />
+    }
     const struck = !!r.struck
-    const canOpen = !r.plan || countedStruck.has(r.id)
     const amount = rowAmount(r)
+    const line = r.for ? view.rows.find(x => x.id === r.for) : undefined
     return (
       <div key={r.id} className={`mls-row ${struck ? 'is-struck' : ''}`} data-row>
-        <button type="button" className="mls-row__main" disabled={!canOpen} onClick={() => canOpen && open(r)}>
+        <button type="button" className="mls-row__main" onClick={() => open(r)}>
           <b>{!r.plan && <i className="mls-dot" aria-label="Added" />}{rowName(r)}</b>
           {amount && <span>{amount}</span>}
         </button>
         {status(r)}
-        {r.plan && struck
+        {line && !view.planOff
+          ? <button type="button" className="mls-icon" aria-label={`Put ${rowName(line)} back`} onClick={() => unstrike(line)}><BackIcon /></button>
+          : r.plan && struck
           ? <button type="button" className="mls-icon" aria-label={`Put ${rowName(r)} back`} onClick={() => unstrike(r)}><BackIcon /></button>
           : <button type="button" className="mls-icon" aria-label={r.plan ? `Cross out ${rowName(r)}` : `Remove ${rowName(r)}`} onClick={() => (r.plan ? strike(r) : remove(r))}><CrossIcon /></button>}
       </div>
@@ -245,8 +263,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
       </div>
 
       <div className="mls-list">
-        {planned.map(renderRow)}
-        {added.map(renderRow)}
+        {shown.map(renderRow)}
         {typing !== undefined ? (
           <div className="mls-add" ref={addBox}>
             {rec ? (
@@ -300,21 +317,19 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
 }
 
 /** A row opened in place: the words, the number with − and +, delete and done. No labels. */
-function EditRow({ r, ed, boxRef, canRetry, onChange, onDone, onRemove, onRetry }: {
-  r: MealItem; ed: Editing; boxRef: React.RefObject<HTMLDivElement | null>; canRetry: boolean
+function EditRow({ r, ed, boxRef, number, canRetry, onChange, onDone, onRemove, onRetry }: {
+  r: MealItem; ed: Editing; boxRef: React.RefObject<HTMLDivElement | null>; number: boolean; canRetry: boolean
   onChange: (p: Partial<Editing>) => void; onDone: () => void; onRemove?: () => void; onRetry: () => void
 }) {
   const value = ed.own ? ed.kcal : r.kcal
   const step = (d: number) => onChange({ kcal: Math.max(0, Math.min(5000, (value ?? 0) + d)), own: true })
   return (
     <div className="mls-edit" ref={boxRef}>
-      {r.plan
-        ? <p className="mls-edit__name">{rowName(r)}</p>
-        : <input className="mls-edit__text" value={ed.text} aria-label="What you had" onChange={ev => onChange({ text: ev.target.value })}
-          onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); onDone() } }} />}
+      <input className="mls-edit__text" value={ed.text} aria-label="What you had" onChange={ev => onChange({ text: ev.target.value })}
+        onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); onDone() } }} />
       <div className="mls-edit__bar">
         {onRemove && <button type="button" className="mls-key" aria-label="Delete" onClick={onRemove}><TrashIcon /></button>}
-        <div className="mls-stepper">
+        {number ? <div className="mls-stepper">
           <button type="button" aria-label={`Less, by ${STEP}`} onClick={() => step(-STEP)}>−</button>
           <label>
             {value !== undefined && !ed.own && <span aria-hidden="true">~</span>}
@@ -323,7 +338,7 @@ function EditRow({ r, ed, boxRef, canRetry, onChange, onDone, onRemove, onRetry 
             <small>cal</small>
           </label>
           <button type="button" aria-label={`More, by ${STEP}`} onClick={() => step(STEP)}>+</button>
-        </div>
+        </div> : <span className="mls-edit__gap" />}
         {canRetry && <button type="button" className="mls-key" aria-label="Try again" onClick={onRetry}><BackIcon /></button>}
         <button type="button" className="mls-key mls-key--done" aria-label="Done" onClick={onDone}><TickIcon /></button>
       </div>

@@ -25,6 +25,7 @@ export interface MealItem {
   text: string            // the plan's line as written, or his words ('' for a voice note not read yet)
   name?: string           // added food: the reader's name for it
   plan?: true             // came from the plan
+  for?: string            // his version of a plan line: the id of the line it replaces (that line is struck)
   struck?: number         // planned only: when he crossed it out
   kcal?: number           // whole calories. Missing: not known yet, or needs calories
   own?: true              // he entered the number himself, so it isn't an estimate

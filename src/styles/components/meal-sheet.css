@@ -64,11 +64,12 @@
 
   /* A row opened in place */
   .mls-edit { padding: var(--space-3); border-bottom: 1px solid var(--surface-border); }
-  .mls-edit__text, .mls-edit__name {
+  .mls-edit__text {
     display: block; width: 100%; border: 0; outline: 0; border-radius: var(--radius-sm);
     background: var(--bg); color: var(--text); font: inherit; font-size: var(--size-16); font-weight: var(--weight-bold);
     padding: var(--space-3); -webkit-user-select: text; user-select: text;
   }
+  .mls-edit__gap { flex: 1; }
   .mls-edit__bar { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
   .mls-key {
     display: grid; place-items: center; width: 44px; height: 44px; flex: none;
