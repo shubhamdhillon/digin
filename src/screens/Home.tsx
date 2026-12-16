@@ -15,6 +15,8 @@ import {
 import { Sheet, SheetButton, SheetHead } from '../today/Sheet'
 import { catOf, foodName, SIZES } from '../today/food'
 import { useFoodQueue } from '../today/useFoodQueue'
+import { useJournalSync } from '../today/useJournalSync'
+import { stampJournal } from '../today/merge'
 import { dropVoice, type FoodRead } from '../lib/readFood'
 import { fmtTime, MEAL_COLOR, shortName } from '../today/plan'
 import {
@@ -123,9 +125,13 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   // Filling in only works for yesterday; it ends when the day moves on
   useEffect(() => { if (fillKey && fillKey !== addDays(today, -1)) setFillKey(null) }, [fillKey, today])
 
-  /* Saving */
+  /* Saving: on the phone at once, then to the account (useJournalSync) */
+  const adopt = useCallback((next: Journal) => { saveJournal(who, next); jRef.current = next; setJ(next) }, [who])
+  const kick = useJournalSync(jRef, adopt)
+  // Every change is stamped against what was there before, so it can be merged with other devices
+  const store = useCallback((next: Journal) => { adopt(stampJournal(jRef.current, next)); kick() }, [adopt, kick])
   const lastAction = useRef(0)
-  const commit = useCallback((next: Journal) => { lastAction.current = Date.now(); saveJournal(who, next); setJ(next) }, [who])
+  const commit = useCallback((next: Journal) => { lastAction.current = Date.now(); store(next) }, [store])
   const change = useCallback((key: string, fn: (d: DayLog) => DayLog, msg?: string | ToastMsg) => {
     const before = jRef.current.days[key]
     commit(withDay(jRef.current, key, fn))
@@ -147,12 +153,11 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   // Food saved before its calories were known gets finished here, quietly
   const sheetRef = useRef(sheet)
   sheetRef.current = sheet
-  const saveQuiet = useCallback((next: Journal) => { saveJournal(who, next); setJ(next) }, [who])
   const onRead = useCallback((r: FoodRead) => {
     if (sheetRef.current) return   // never over a sheet's buttons; the tile has updated anyway
     setToast({ id: Date.now(), text: `${r.name ?? 'Food'} · about ${Math.round(r.kcal / 10) * 10} cal`, icon: catOf(r.cat).icon, color: catOf(r.cat).color })
   }, [])
-  useFoodQueue(jRef, saveQuiet, onRead)
+  useFoodQueue(jRef, store, onRead)
 
   const light = useCallback((id: string) => {
     setJustLit(s => new Set(s).add(id))
