@@ -10,6 +10,24 @@
    - `src/lib/journalSync.ts` and `src/today/useJournalSync.ts`: sending the log to the account and reading it back.
    - In `src/screens/Home.tsx`, all saving goes through `store()`, so each change is recorded and then synced. New features that change the log must go through it too.
 
+## How Dig In gets a number
+
+The AI reads what was eaten. The app works out the numbers from a food list we trust.
+
+1. Calories and nutrients come from the food list, multiplied by the amount. The AI never supplies a number for a food that is on the list.
+2. Every number carries its source and a trust grade, A to E.
+3. An unknown food stays unknown. No assumed numbers.
+4. Food data lives in the database only. Never commit food data to the repo.
+5. A logged food keeps a copy of the numbers used, so past days never change when the list is updated.
+6. No AI instruction or model change ships unless the test set passes.
+7. The finish date moves on calories and real weight only. Sugar, salt, fat and processing are shown as their own signals and never change the date.
+
+Where it lives:
+- Tables `foods`, `food_names`, `food_portions` and the search function `search_foods` (`supabase/migrations/*_food_list.sql`). Signed-in users read; nothing in the app writes.
+- `src/food/calc.ts`: the only place numbers are worked out. No network calls; runs on the phone and the server. A named portion is rounded per portion, then multiplied by the count; grams or ml are rounded once per item; totals are the sum of the rounded items (round half up).
+- `src/food/checks.ts` and `npm run food:check -- "<folder outside the repo>"`: every row is checked before it is loaded.
+- `npm test` runs the calculator and check tests (Vitest).
+
 ## Design system
 
 Styles live in `src/styles/`, in cascade layers: reset → tokens → base → components → utilities.

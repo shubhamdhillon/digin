@@ -23,3 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+# Food data is never committed (CLAUDE.md, "How Dig In gets a number")
+*.csv
