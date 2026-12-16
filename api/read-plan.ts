@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai'
+import { ApiError, GoogleGenAI, ThinkingLevel, Type } from '@google/genai'
 
 /*
   Reads a diet or fitness plan from photos or a PDF. Pulls out each meal, the
@@ -93,6 +93,12 @@ const schema = {
   },
   required: ['notAPlan'],
 }
+
+/* Gemini refuses deadlines under 10 seconds (400 INVALID_ARGUMENT), so every try gets at least 15.
+   A 400 (the request itself is wrong) or 402 (billing) won't change on the next model or the next
+   try, so it is passed straight back and the phone doesn't try again. */
+const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : Number(/"code":\s*(\d{3})/.exec(String(e))?.[1]) || undefined)
+const final = (code: number | undefined) => code === 400 || code === 402
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -192,6 +198,8 @@ export async function POST(request: Request): Promise<Response> {
     } catch (e) {
       const msg = String(e)
       console.error(`[read-plan] ${t.model} failed ${Date.now() - began}ms: ${msg.slice(0, 200)}`)
+      const code = statusOf(e)
+      if (final(code)) return json({ error: 'rejected' }, code)
       if (msg.includes('429') || msg.toLowerCase().includes('quota')) busy = true
     }
   }

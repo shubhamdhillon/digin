@@ -30,7 +30,7 @@ export async function makePlan(a: Answers, again = 0): Promise<ReadPlanResult> {
     health: a.health, avoid: a.skips.join(', ') || undefined, again,
   }
   const ctrl = new AbortController()
-  const timer = window.setTimeout(() => ctrl.abort(), 60000)
+  const timer = window.setTimeout(() => ctrl.abort(), 80000)
   let res: Response
   try {
     res = await fetch('/api/make-plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal })

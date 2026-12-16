@@ -16,12 +16,13 @@ export interface FoodRead {
 }
 export type FoodInput = { text: string } | { audio: { data: string; mimeType: string } }
 
-export type FailKind = 'offline' | 'network' | 'timeout' | 'busy' | 'too-long' | 'failed'
+/** 'rejected': the server said 400 or 402. Sending the same thing again won't help, so it is never retried. */
+export type FailKind = 'offline' | 'network' | 'timeout' | 'busy' | 'too-long' | 'rejected' | 'failed'
 export class ReadFoodError extends Error {
   kind: FailKind
   constructor(kind: FailKind) { super(kind); this.kind = kind }
   /** Worth trying again later without asking him anything */
-  get later() { return this.kind !== 'too-long' }
+  get later() { return this.kind !== 'too-long' && this.kind !== 'rejected' }
 }
 
 const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false
@@ -40,20 +41,14 @@ async function once(input: FoodInput, ms: number): Promise<FoodRead> {
   }
   if (!res.ok) {
     const { error } = await res.json().catch(() => ({ error: '' }))
-    throw new ReadFoodError(error === 'busy' ? 'busy' : error === 'too-long' ? 'too-long' : 'failed')
+    throw new ReadFoodError(error === 'too-long' ? 'too-long' : res.status === 400 || res.status === 402 ? 'rejected' : error === 'busy' ? 'busy' : 'failed')
   }
   return res.json()
 }
 
-/** One check, with a quiet second go when the first one dropped or the server tripped. */
-export async function readFood(input: FoodInput, ms = 20000): Promise<FoodRead> {
-  try { return await once(input, ms) }
-  catch (e) {
-    if (!(e instanceof ReadFoodError) || (e.kind !== 'network' && e.kind !== 'failed')) throw e
-    await new Promise(r => setTimeout(r, 700))
-    return once(input, ms)
-  }
-}
+/** One check, one request. Trying again is the queue's job (useFoodQueue), so every attempt is counted.
+    The wait is longer than the server's own limit (40s in vercel.json), so a slow answer still arrives. */
+export const readFood = (input: FoodInput, ms = 45000): Promise<FoodRead> => once(input, ms)
 
 /* ---------- Checks still running after the sheet closed ---------- */
 

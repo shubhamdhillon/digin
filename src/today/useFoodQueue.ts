@@ -1,8 +1,10 @@
 /*
   Finishes food that was saved before its calories were known: the check was
   slow, the phone was offline, or the reader was busy. It tries again by itself,
-  right away, when the phone comes back online, when the app comes back to the
-  front, and on a slowing timer. He never has to do anything.
+  at most three times (after 5 seconds, 30 seconds and 2 minutes). If those fail too,
+  the item shows "Couldn't work out calories" with Retry and "Enter calories myself"
+  (see Home). A refused request (400 or 402) is never tried again by itself.
+  Being offline doesn't use up a try: it waits until the phone is back online.
 */
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
 import { dropVoice, loadVoice, readFood, ReadFoodError, takeInflight, type FoodRead } from '../lib/readFood'
@@ -11,18 +13,18 @@ import type { DayLog, Extra, FoodNote, Journal, MealLog } from './log'
 import { deviceId } from './merge'
 
 type Note = FoodNote & { kcal?: number }
-interface Waiting { id: string; text?: string; voice: boolean; since: number; kcal: number }
+interface Waiting { id: string; text?: string; voice: boolean; since: number; tries: number }
 
-const GAPS = [4_000, 10_000, 30_000, 60_000, 300_000]   // between tries, then every 5 minutes
-const GIVE_UP = 36 * 3600_000                            // after this it asks him to fix it
-const ROUGH_AFTER = 10 * 60_000                          // unread this long: count a normal plate meanwhile, so the day isn't flattered
+/** The wait before each automatic retry. Its length is the number of retries after the first try. */
+export const RETRY_WAITS = [5_000, 30_000, 120_000]
+const GIVE_UP = 36 * 3600_000   // offline this long: ask him to fix it anyway
 
 function waiting(j: Journal): Waiting[] {
   const out: Waiting[] = []
   const add = (n: Note) => {
     // A recording saved on another device isn't here to read: that device finishes it
     const elsewhere = n.pending?.voice && n.pending.by && n.pending.by !== deviceId()
-    if (n.pending && !n.pending.stuck && !elsewhere) out.push({ id: n.pending.id, text: n.text, voice: !!n.pending.voice, since: n.pending.since, kcal: n.kcal ?? 0 })
+    if (n.pending && !n.pending.stuck && !elsewhere) out.push({ id: n.pending.id, text: n.text, voice: !!n.pending.voice, since: n.pending.since, tries: n.pending.tries ?? 0 })
   }
   for (const d of Object.values(j.days)) {
     d.extras.forEach(add)
@@ -51,11 +53,14 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
     if (next) save(next)
     return !!next
   }, [jRef, save])
-  const stuck = useCallback((id: string) => apply(id, n => ({ ...n, kcal: UNKNOWN_KCAL, pending: { ...n.pending!, stuck: true } })), [apply])
+  /** failed: the reader kept failing (Retry is offered); otherwise it couldn't make out the food (say it again) */
+  const stuck = useCallback((id: string, failed: boolean, tries?: number) =>
+    apply(id, n => ({ ...n, kcal: UNKNOWN_KCAL, pending: { ...n.pending!, stuck: true, ...(failed ? { failed: true } : {}), ...(tries ? { tries } : {}) } })), [apply])
 
   const run = useCallback(() => {
     for (const w of waiting(jRef.current)) {
-      const slot = slots.current.get(w.id) ?? { tries: 0, next: 0, busy: false }
+      // A failed try already counted (by the sheet, or before a reload) waits its turn
+      const slot = slots.current.get(w.id) ?? { tries: w.tries, next: w.tries ? Date.now() + RETRY_WAITS[Math.min(w.tries, RETRY_WAITS.length) - 1] : 0, busy: false }
       slots.current.set(w.id, slot)
       if (slot.busy || Date.now() < slot.next) continue
       slot.busy = true
@@ -77,12 +82,22 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
         if (w.voice) void dropVoice(w.id)
         slots.current.delete(w.id)
       }).catch((e: unknown) => {
+        const kind = e instanceof ReadFoodError ? e.kind : undefined
+        // Nothing left to read, or too long to read: he says it again (or enters the calories)
+        if ((e instanceof Error && e.message === 'gone') || kind === 'too-long') {
+          stuck(w.id, false); if (w.voice) void dropVoice(w.id); slots.current.delete(w.id); return
+        }
+        // Offline isn't a real try: wait for the phone to come back (or give up after a day and a half)
+        if (kind === 'offline' && Date.now() - w.since < GIVE_UP) {
+          slot.next = Date.now() + RETRY_WAITS[0]; slot.busy = false; return
+        }
         slot.tries++
-        const age = Date.now() - w.since
-        const dead = (e instanceof Error && e.message === 'gone') || (e instanceof ReadFoodError && e.kind === 'too-long') || age > GIVE_UP
-        if (dead) { stuck(w.id); if (w.voice) void dropVoice(w.id); slots.current.delete(w.id); return }
-        if (age > ROUGH_AFTER && w.kcal === 0) apply(w.id, n => ({ ...n, kcal: UNKNOWN_KCAL }))
-        slot.next = Date.now() + GAPS[Math.min(slot.tries - 1, GAPS.length - 1)]
+        // Refused, out of tries or offline too long: show Retry / enter calories. The recording is kept for Retry.
+        if (kind === 'rejected' || kind === 'offline' || slot.tries > RETRY_WAITS.length) {
+          stuck(w.id, true, slot.tries); slots.current.delete(w.id); return
+        }
+        apply(w.id, n => ({ ...n, pending: { ...n.pending!, tries: slot.tries } }))   // counted, so a reload doesn't start over
+        slot.next = Date.now() + RETRY_WAITS[slot.tries - 1]
         slot.busy = false
       })
     }

@@ -115,7 +115,7 @@ function ExtraTile({ x, wide, onOpen }: { x: Extra; wide: boolean; onOpen: () =>
       aria-label={`Extra, ${foodName(x)}, at ${fmtTime(x.at % 1440)}`} {...hold}>
       <span className="tile__icon"><Art name={c.icon} color={c.color} muted={!!x.pending} /></span>
       <b className="tile__name tile__name--one">{foodName(x)}</b>
-      {x.pending?.stuck ? <span className="tile__sub tile__sub--warm">Tap to fix</span>
+      {x.pending?.stuck ? <span className="tile__sub tile__sub--warm">{x.pending.failed ? "Couldn't work out calories" : 'Tap to fix'}</span>
         : x.pending ? <span className="tile__sub tile__sub--busy">Working it out</span>
         : (
           <span className="tile__sub tile__sub--warm">
@@ -140,7 +140,7 @@ function MealTile({ m, l, first, late, lit, wide, onTap, onHold }: {
   } else if (l?.status === 'swap' && l.cat) {
     const c = catOf(l.cat)
     icon = <Art name={c.icon} color={c.color} />
-    sub = l.pending?.stuck ? <span className="tile__sub tile__sub--warm">Tap to fix</span>
+    sub = l.pending?.stuck ? <span className="tile__sub tile__sub--warm">{l.pending.failed ? "Couldn't work out calories" : 'Tap to fix'}</span>
       : l.pending ? <span className="tile__sub tile__sub--busy">Working it out</span>
       : <span className="tile__sub tile__sub--warm">Had {l.name ? l.name.toLowerCase() : c.short} instead</span>
   } else if (l?.status === 'skip') {
