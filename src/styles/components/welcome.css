@@ -57,8 +57,6 @@
   .welcome__footer { width: 100%; padding-top: 12px; }
   .welcome__footer .button { --button-height: 54px; font-size: var(--size-16); }
   .welcome__second { margin-top: 12px; }
-  /* Testing aid: which version is on the phone. Remove before launch. */
-  .welcome__build { margin-top: 10px; text-align: center; color: var(--surface-border); font-size: 11px; font-weight: var(--weight-bold); }
 
   @media (prefers-reduced-motion: reduce) {
     .welcome__thing img, .welcome__float { animation: none; }

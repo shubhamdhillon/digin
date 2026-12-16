@@ -74,7 +74,6 @@ export default function Welcome({ onStart, onSignIn }: { onStart: () => void; on
         <p className="welcome__sub">Your food and training, planned and kept</p>
         <button className="button" onClick={onStart}>Start my journey</button>
         <button className="button button--quiet welcome__second" onClick={onSignIn}>I already have an account</button>
-        <p className="welcome__build">Test build {__BUILD__}</p>
       </div>
     </main>
   )
