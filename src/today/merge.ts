@@ -6,13 +6,15 @@
   device. Two copies are then combined day by day (mergeJournal):
 
   - Planned meals and the workout hold one answer each: the most recent change wins.
-    Un-ticking is a change too.
+    Un-ticking is a change too. When both copies have the meal as eaten, its rows
+    are combined one by one: the newest change to each row wins, removed rows stay removed.
+  - Plan lines' kept calories: the newest wins.
   - Extra food and walks: everything from both devices is kept.
   - Water: each device's glasses add up.
   - Anything removed stays removed, unless it was changed again after the removal.
   - "Not now" answers are kept from both. The earliest start date wins.
 */
-import { emptyDay, type DayLog, type Journal } from './log'
+import { emptyDay, type DayLog, type Journal, type MealItem, type MealLog } from './log'
 
 type Times = Record<string, number>
 type Counts = Record<string, [number, number]>
@@ -22,7 +24,7 @@ interface Stamped { id?: string; t?: number }
 const DEVICE = 'digin.device'
 export function newId(): string {
   // randomUUID only exists on https and localhost: a phone testing over the local network has neither
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto && window.isSecureContext) return crypto.randomUUID()
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto && (typeof window === 'undefined' || window.isSecureContext)) return crypto.randomUUID()
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`
 }
 export function deviceId(): string {
@@ -85,12 +87,23 @@ function own<T extends { pending?: { by?: string } }>(x: T): T {
   return x.pending && !x.pending.by ? { ...x, pending: { ...x.pending, by: deviceId() } } : x
 }
 
+/** A meal's rows, each stamped, with the ones taken away written down. */
+function stampRows(prev: MealLog | undefined, next: MealLog, now: number): MealLog {
+  if (!next.rows) return next
+  const gone = latest(prev?.gone, next.gone)
+  const rows = stampList(prev?.rows ?? [], next.rows.map(own), gone, now)
+  const out: MealLog = { ...next, rows }
+  if (filled(gone)) out.gone = gone
+  else delete out.gone
+  return out
+}
+
 /** One day after a change, with the change written down so it can be merged. */
 export function stampDay(prev: DayLog, next: DayLog, now = Date.now()): DayLog {
   const removed = latest(prev.removed, next.removed)
 
   const meals: DayLog['meals'] = {}
-  for (const [id, m] of Object.entries(next.meals)) meals[id] = stampOne(prev.meals[id], own(m), now)
+  for (const [id, m] of Object.entries(next.meals)) meals[id] = stampOne(prev.meals[id], stampRows(prev.meals[id], own(m), now), now)
   for (const id of Object.keys(prev.meals)) if (!(id in next.meals)) removed[`m:${id}`] = now
 
   if (prev.workout && !next.workout) removed.w = now
@@ -125,7 +138,11 @@ export function stampJournal(prev: Journal, next: Journal, now = Date.now()): Jo
     // Undo can take a whole day away: it becomes an empty day that remembers what was removed
     days[key] = p === n ? n : stampDay(p ?? emptyDay(), n ?? emptyDay(), now)
   }
-  return { ...next, days }
+  const out: Journal = { ...next, days }
+  if (next.itemKcal && next.itemKcal !== prev.itemKcal) {
+    out.itemKcal = Object.fromEntries(Object.entries(next.itemKcal).map(([k, v]) => [k, stampOne(prev.itemKcal?.[k], v, now)]))
+  }
+  return out
 }
 
 /* Merging two copies */
@@ -150,11 +167,23 @@ function mergeList<T extends Stamped>(a: T[], b: T[], removed: Times): T[] {
   return out
 }
 
+/** The newer answer for a meal. Eaten on both: its rows are combined one by one. */
+function mergeMeal(a: MealLog | undefined, b: MealLog | undefined, gone: number | undefined): MealLog | undefined {
+  const win = pick(a, b, gone)
+  if (!win || !a?.rows || !b?.rows || a.status === 'skip' || b.status === 'skip') return win
+  // Rows from before the meal was last taken away (Undo) don't come back
+  const after = (r: MealItem) => gone === undefined || (r.t ?? 0) > gone
+  const goneRows = latest(a.gone, b.gone)
+  const out: MealLog = { ...win, rows: mergeList(a.rows.filter(after), b.rows.filter(after), goneRows) }
+  if (filled(goneRows)) out.gone = goneRows
+  return out
+}
+
 export function mergeDay(a: DayLog, b: DayLog): DayLog {
   const removed = latest(a.removed, b.removed)
   const meals: DayLog['meals'] = {}
   for (const id of new Set([...Object.keys(a.meals), ...Object.keys(b.meals)])) {
-    const m = pick(a.meals[id], b.meals[id], removed[`m:${id}`])
+    const m = mergeMeal(a.meals[id], b.meals[id], removed[`m:${id}`])
     if (m) meals[id] = m
   }
   const waterBy = counts(a.waterBy, b.waterBy)
@@ -186,5 +215,12 @@ export function mergeJournal(mine: Journal, theirs: unknown): Journal {
     days[key] = a && b ? mergeDay(a, b) : (a ?? b)
   }
   const first = (x: string, y?: string) => (y && y < x ? y : x)
-  return { start: first(mine.start, theirs.start), joined: first(mine.joined, theirs.joined), days }
+  const out: Journal = { start: first(mine.start, theirs.start), joined: first(mine.joined, theirs.joined), days }
+  const kept: NonNullable<Journal['itemKcal']> = {}
+  for (const k of new Set([...Object.keys(mine.itemKcal ?? {}), ...Object.keys(theirs.itemKcal ?? {})])) {
+    const v = pick(mine.itemKcal?.[k], theirs.itemKcal?.[k], undefined)
+    if (v) kept[k] = v
+  }
+  if (filled(kept)) out.itemKcal = kept
+  return out
 }

@@ -46,5 +46,3 @@ export function foodName(x: FoodNote & { cat?: FoodCat }): string {
   }
   return catOf(x.cat ?? 'other').label
 }
-/** The stand-in number for food nobody could read: a normal plate of "something else". */
-export const UNKNOWN_KCAL = 400

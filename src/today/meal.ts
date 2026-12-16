@@ -1,0 +1,173 @@
+/*
+  A meal as a list of rows, and the one way its calories are added up.
+  The sheet, the tile, the day sheet and the day maths all use mealTotal, so
+  every number he sees is the same number, and it always adds up:
+
+    total = plan part + added rows
+    plan part = the plan's calories − crossed-out lines (never below 0),
+                or 0 when none of the plan was eaten ("Something else", or every line crossed out)
+
+  A row with no number yet counts as nothing, and says so ("Calculating calories"
+  or "Needs calories"). Every row is whole calories, so the rows add up to the total.
+  No React and no network here.
+*/
+import type { FoodCat, ItemKcal, Journal, MealItem, MealLog } from './log'
+import type { MealPlan } from './plan'
+import { newId } from './merge'
+
+/* ---------- Rows ---------- */
+
+/** "Canteen rice (250–300 ml)" → name "Canteen rice", amount "250–300 ml". Anything else is all name. */
+export function splitItem(text: string): { name: string; amount?: string } {
+  const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(text.trim())
+  if (m && m[1].trim() && m[2].trim()) return { name: m[1].trim(), amount: m[2].trim() }
+  return { name: text.trim() }
+}
+
+const cap = (t: string) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
+
+/** What a row is called, and the amount under it (plan lines only, for now). */
+export function rowName(r: MealItem): string {
+  if (r.plan) return splitItem(r.text).name
+  return r.name ?? (cap(r.text.trim()) || 'Voice note')
+}
+export const rowAmount = (r: MealItem) => (r.plan ? splitItem(r.text).amount : undefined)
+
+/** The plan's lines as rows. */
+export const plannedRows = (m: Pick<MealPlan, 'items'>): MealItem[] =>
+  m.items.map((text, i) => ({ id: `p${i}`, text, plan: true }))
+
+/** The key a plan line's calories are kept under: its words, in lower case, single-spaced. */
+export const itemKey = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ')
+
+/* ---------- Reading a log ---------- */
+
+export interface MealView { rows: MealItem[]; planKcal: number; planOff: boolean }
+
+/** Any meal log, old or new, as rows. Nothing logged (or skipped): the plan. */
+export function readMeal(m: Pick<MealPlan, 'items' | 'kcal'>, l?: MealLog): MealView {
+  if (!l || l.status === 'skip') return { rows: plannedRows(m), planKcal: m.kcal, planOff: false }
+  if (l.rows) return { rows: l.rows, planKcal: l.planKcal ?? m.kcal, planOff: !!l.planOff }
+  if (l.status === 'done') return { rows: plannedRows(m), planKcal: m.kcal, planOff: false }
+  // An old "had something else": none of the plan, and what he had instead
+  const stuck = !!l.pending?.stuck
+  const base = { cat: l.cat, ...(l.pending ? { pending: l.pending } : {}) }
+  const added: MealItem[] = !l.pending && l.items && l.items.length > 1
+    ? l.items.map((x, k) => ({ id: `old${k}`, text: x.name, name: x.name, kcal: Math.round(x.kcal), cat: l.cat }))
+    : [{
+      id: 'old0', text: l.text ?? l.name ?? '', ...(l.name ? { name: l.name } : {}), ...base,
+      // The assumed number old logs kept on food that couldn't be read is not a real number
+      ...(l.kcal !== undefined && !stuck && !l.pending ? { kcal: Math.round(l.kcal) } : {}),
+    }]
+  return { rows: [...plannedRows(m), ...added], planKcal: m.kcal, planOff: true }
+}
+
+/* ---------- Adding up ---------- */
+
+export interface Total {
+  kcal: number
+  approx: boolean        // an estimate is part of it: shown with "~"
+  calculating: number    // rows still being read
+  needs: number          // rows that need calories
+  empty: boolean         // nothing on the list to count
+}
+
+/** Plan lines crossed out before they were known take their number from the kept list. */
+export function withKept(rows: MealItem[], kept?: Record<string, ItemKcal>): MealItem[] {
+  if (!kept) return rows
+  return rows.map(r => {
+    if (!r.plan || !r.struck || r.kcal !== undefined || r.pending) return r
+    const k = kept[itemKey(r.text)]
+    if (!k) return r
+    return k.kcal !== undefined ? { ...r, kcal: k.kcal } : k.pending ? { ...r, pending: k.pending } : r
+  })
+}
+
+/** Which rows count: planned lines he ate are part of the plan's number, not added on their own. */
+export function counted(v: Pick<MealView, 'rows' | 'planOff'>): { eaten: MealItem[]; struck: MealItem[]; added: MealItem[] } {
+  const planned = v.planOff ? [] : v.rows.filter(r => r.plan)
+  const struck = planned.filter(r => r.struck)
+  const allStruck = planned.length > 0 && struck.length === planned.length
+  return {
+    eaten: [...planned.filter(r => !r.struck), ...v.rows.filter(r => !r.plan)],
+    // With none of the plan eaten, the plan part is 0, so crossed-out lines don't need numbers
+    struck: allStruck ? [] : struck,
+    added: v.rows.filter(r => !r.plan),
+  }
+}
+
+const state = (r: MealItem): 'known' | 'calculating' | 'needs' =>
+  r.kcal !== undefined ? 'known' : r.pending && !r.pending.stuck ? 'calculating' : 'needs'
+
+export function mealTotal(v: MealView): Total {
+  const { struck, added } = counted(v)
+  const planned = v.planOff ? [] : v.rows.filter(r => r.plan)
+  const noPlan = v.planOff || (planned.length > 0 && planned.every(r => r.struck))
+  const minus = struck.reduce((s, r) => s + (r.kcal ?? 0), 0)
+  const plus = added.reduce((s, r) => s + (r.kcal ?? 0), 0)
+  const planPart = noPlan ? 0 : Math.max(0, Math.round(v.planKcal) - minus)
+  const used = [...struck, ...added]
+  return {
+    kcal: planPart + plus,
+    approx: used.some(r => r.kcal !== undefined && !r.own),
+    calculating: used.filter(r => state(r) === 'calculating').length,
+    needs: used.filter(r => state(r) === 'needs').length,
+    empty: v.planOff && added.length === 0,
+  }
+}
+export const rowState = state
+
+export const fmtKcal = (t: Pick<Total, 'kcal' | 'approx'>) => `${t.approx ? '~' : ''}${t.kcal.toLocaleString('en-IN')}`
+export const needsLine = (n: number) => `${n} ${n === 1 ? 'item needs' : 'items need'} calories`
+
+/** The status line on a tile and in the day sheet, for a meal he ate. */
+export function eatenLine(t: Total): { text: string; tone?: 'busy' | 'needs' } {
+  if (t.needs) return { text: 'Needs calories', tone: 'needs' }
+  if (t.calculating) return { text: 'Calculating calories', tone: 'busy' }
+  return { text: `${fmtKcal(t)} cal` }
+}
+
+/** What he actually ate, short: the first two things, without brackets. */
+export function eatenDish(v: MealView): string {
+  return counted(v).eaten.map(rowName).map(n => n.replace(/\s*\([^)]*\)/g, '').trim()).filter(Boolean).slice(0, 2).join(', ')
+}
+
+/* ---------- The reader's answer ---------- */
+
+export interface Read { name?: string; heard?: string; cat: FoodCat; items: { name: string; kcal: number }[]; kcal: number }
+
+/** A read row: one food keeps his words; several foods each become their own row.
+    A plan line is never split: it takes the whole number. */
+export function rowsFromRead(r: MealItem, read: Read): MealItem[] {
+  const strip = ({ pending: _p, own: _o, ...rest }: MealItem) => rest
+  const sum = read.items.length ? read.items.reduce((s, i) => s + Math.round(i.kcal), 0) : Math.round(read.kcal)
+  if (r.plan) return [{ ...strip(r), kcal: sum }]
+  if (read.items.length <= 1) {
+    return [{ ...strip(r), text: r.text || read.heard || '', name: read.items[0]?.name ?? read.name, kcal: sum, cat: read.cat }]
+  }
+  return read.items.map((i, k) => ({ id: k === 0 ? r.id : newId(), text: i.name, name: i.name, kcal: Math.round(i.kcal), cat: read.cat }))
+}
+
+/* ---------- Plan lines' kept calories ---------- */
+
+/** Starts reading a plan line's calories, unless they're known or on their way. */
+export function askItemKcal(j: Journal, text: string, now = Date.now()): Journal {
+  const key = itemKey(text)
+  if (j.itemKcal?.[key]) return j
+  return { ...j, itemKcal: { ...j.itemKcal, [key]: { pending: { id: newId(), since: now } } } }
+}
+
+/** Crossed-out lines take their number (or the read under way) from the kept list, starting one if needed. */
+export function linkStruck(j: Journal, v: Pick<MealView, 'rows' | 'planOff'>): { j: Journal; rows: MealItem[] } {
+  const need = new Set(counted(v).struck.filter(r => r.kcal === undefined && !r.pending).map(r => r.id))
+  let next = j
+  const rows = v.rows.map(r => {
+    if (!need.has(r.id)) return r
+    next = askItemKcal(next, r.text)
+    return withKept([r], next.itemKcal)[0]
+  })
+  return { j: next, rows }
+}
+
+/** Has anything changed from the plan? */
+export const changed = (v: Pick<MealView, 'rows' | 'planOff'>) => v.planOff || v.rows.some(r => !r.plan || r.struck)

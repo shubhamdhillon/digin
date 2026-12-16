@@ -11,9 +11,13 @@ import { TodayView } from '../today/TodayView'
 import { Tour, type TourStep } from '../today/Tour'
 import { JourneyView } from '../today/JourneyView'
 import {
-  DaySheet, FixFoodSheet, FoodSheet, KcalSheet, MealSheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WorkoutSheet, type FoodEntry,
+  DaySheet, FixFoodSheet, FoodSheet, KcalSheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WorkoutSheet,
 } from '../today/sheets'
 import { Sheet, SheetButton, SheetHead } from '../today/Sheet'
+import { MealSheet, type MealActions } from '../today/MealSheet'
+import { askItemKcal, itemKey, linkStruck, plannedRows } from '../today/meal'
+import { getDraft, handOver, putDraft } from '../today/drafts'
+import { patchPending } from '../today/useFoodQueue'
 import { catOf, foodName, SIZES } from '../today/food'
 import { useFoodQueue } from '../today/useFoodQueue'
 import { useJournalSync } from '../today/useJournalSync'
@@ -23,14 +27,14 @@ import { dropVoice, type FoodRead } from '../lib/readFood'
 import { fmtTime, MEAL_COLOR, shortName } from '../today/plan'
 import {
   addDays, dayLog, loadJournal, minutesNow, saveJournal, todayKey, withDay,
-  type DayLog, type FoodNote, type Journal,
+  type DayLog, type FoodNote, type Journal, type MealLog,
 } from '../today/log'
-import { evalDay, lower, makeCtx, owedWorkout } from '../today/score'
+import { evalDay, makeCtx, owedWorkout } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
 
 type SheetState =
-  | { kind: 'meal'; key: string; id: string }
-  | { kind: 'food'; key: string; mode: 'swap' | 'extra' | 'ask'; mealId?: string; start?: string }
+  | { kind: 'meal'; key: string; id: string; startElse?: boolean }
+  | { kind: 'food'; key: string; mode: 'extra' | 'ask'; start?: string }
   | { kind: 'workout'; key: string }
   | { kind: 'rest'; key: string }
   | { kind: 'water'; key: string }
@@ -40,7 +44,7 @@ type SheetState =
   | { kind: 'plus' }
   | { kind: 'night'; key: string; mealId?: string }
   | { kind: 'extra'; key: string; index: number }
-  | { kind: 'kcal'; key: string; index?: number; mealId?: string }
+  | { kind: 'kcal'; key: string; index: number }
 
 interface ToastMsg { text: string; icon?: ArtName; color?: string; water?: number }
 interface Toast extends ToastMsg { undo?: () => void; id: number }
@@ -139,9 +143,10 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   const store = useCallback((next: Journal) => { adopt(stampJournal(jRef.current, next)); kick() }, [adopt, kick])
   const lastAction = useRef(0)
   const commit = useCallback((next: Journal) => { lastAction.current = Date.now(); store(next) }, [store])
-  const change = useCallback((key: string, fn: (d: DayLog) => DayLog, msg?: string | ToastMsg) => {
+  /** One change to a day (fn), or to the whole log (whole). The toast's Undo puts the day back as it was. */
+  const change = useCallback((key: string, fn: ((d: DayLog) => DayLog) | null, msg?: string | ToastMsg, whole?: (j: Journal) => Journal, onUndo?: () => void) => {
     const before = jRef.current.days[key]
-    commit(withDay(jRef.current, key, fn))
+    commit(whole ? whole(jRef.current) : withDay(jRef.current, key, fn!))
     if (msg) {
       const id = Date.now()
       const m = typeof msg === 'string' ? { text: msg } : msg
@@ -152,6 +157,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
           if (before) days[key] = before
           else delete days[key]
           commit({ ...jRef.current, days })
+          onUndo?.()
           setToast(null)
         },
       })
@@ -187,30 +193,70 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   }
 
   /* Meals */
-  const mealDone = (key: string, id: string) => {
-    change(key, d => ({ ...d, meals: { ...d.meals, [id]: { status: 'done', at: key === today ? at() : evalDay(ctx, key).plan.meals.find(m => m.id === id)?.time ?? at() } } }),
-      { text: `${mealName(key, id)} marked as eaten`, ...mealIcon(key, id) })
+  const logAt = (key: string, id: string) => (key === today ? at() : mealOf(key, id)?.time ?? at())
+  /** Logs a meal from its rows. The meal's draft goes; the toast's Undo brings both back. */
+  const logMeal = (key: string, id: string, v: { rows: MealLog['rows']; planOff: boolean }, plain: boolean) => {
+    const m = mealOf(key, id)
+    if (!m) return
+    const draft = getDraft(who, key, id)
+    handOver(v.rows ?? [])
+    change(key, null, { text: plain ? `${mealName(key, id)} marked as eaten` : `${mealName(key, id)} logged`, ...mealIcon(key, id) }, j0 => {
+      const linked = linkStruck(j0, { rows: v.rows ?? [], planOff: v.planOff })
+      const meal: MealLog = { status: 'done', at: logAt(key, id), planKcal: m.kcal, rows: linked.rows, ...(v.planOff ? { planOff: true as const } : {}) }
+      return withDay(linked.j, key, d => ({ ...d, meals: { ...d.meals, [id]: meal } }))
+    }, () => { if (draft) putDraft(who, key, id, draft) })
+    putDraft(who, key, id, null)
     light(`${key}:${id}`)
   }
-  const mealClear = (key: string, id: string) => change(key, d => { const meals = { ...d.meals }; delete meals[id]; return { ...d, meals } })
-  const mealSkip = (key: string, id: string) =>
+  /** Ate this, as planned: a hold, or "Yes, as planned" at night. */
+  const mealDone = (key: string, id: string) => {
+    const m = mealOf(key, id)
+    if (m) logMeal(key, id, { rows: plannedRows(m), planOff: false }, true)
+  }
+  /** A logged meal changed in its sheet: saved straight away. Old logs are written in the new shape from here on. */
+  const saveMeal = (key: string, id: string, v: { rows: MealLog['rows']; planOff: boolean }) => {
+    const m = mealOf(key, id)
+    const l = dayLog(jRef.current, key).meals[id]
+    if (!m || !l) return
+    const linked = linkStruck(jRef.current, { rows: v.rows ?? [], planOff: v.planOff })
+    const meal: MealLog = {
+      status: 'done', at: l.at, planKcal: l.planKcal ?? m.kcal, rows: linked.rows,
+      ...(v.planOff ? { planOff: true as const } : {}), ...(l.gone ? { gone: l.gone } : {}),
+    }
+    commit(withDay(linked.j, key, d => ({ ...d, meals: { ...d.meals, [id]: meal } })))
+  }
+  const mealClear = (key: string, id: string, msg?: ToastMsg) => change(key, d => { const meals = { ...d.meals }; delete meals[id]; return { ...d, meals } }, msg)
+  const mealSkip = (key: string, id: string) => {
+    putDraft(who, key, id, null)
     change(key, d => ({ ...d, meals: { ...d.meals, [id]: { status: 'skip', at: at() } } }), { text: `${mealName(key, id)} skipped`, ...mealIcon(key, id) })
-  const laterMsg = (): ToastMsg => ({ text: navigator.onLine === false ? "Saved. Calories will show once you're online." : 'Saved. Working out the calories.', icon: 'fork-knife', color: '#A19FAB' })
-  const mealSwap = (key: string, id: string, f: FoodEntry) =>
-    change(key, d => ({ ...d, meals: { ...d.meals, [id]: { status: 'swap', at: at(), ...f } } }),
-      f.pending ? laterMsg() : { text: `${mealName(key, id)} logged`, icon: catOf(f.cat).icon, color: catOf(f.cat).color })
-  /* Food the reader couldn't finish: an extra (by index) or a meal he swapped (by meal id) */
-  type Spot = { key: string; index?: number; mealId?: string }
+  }
+  const laterMsg = (): ToastMsg => ({ text: navigator.onLine === false ? "Saved. Calories will show once you're online." : 'Saved. Calculating calories.', icon: 'fork-knife', color: '#A19FAB' })
+  /** A read kept in the log (a meal's row, an old meal, an extra, a plan line) tries again from the start (see useFoodQueue). */
+  const retryById = (id: string) => {
+    const next = patchPending(jRef.current, id, n => {
+      const was = n.pending!
+      return { ...n, pending: { id: was.id, since: Date.now(), ...(was.voice ? { voice: true } : {}), ...(was.by ? { by: was.by } : {}) } }
+    })
+    if (next) commit(next)
+  }
+  const mealAct = (key: string, id: string): MealActions => ({
+    log: (v, plain) => { logMeal(key, id, v, plain); close() },
+    skip: () => { mealSkip(key, id); close() },
+    save: v => saveMeal(key, id, v),
+    undo: () => { mealClear(key, id, { text: `${mealName(key, id)} log removed`, ...mealIcon(key, id) }); close() },
+    askKcal: text => commit(askItemKcal(jRef.current, text)),
+    keepKcal: (text, kcal) => commit({ ...jRef.current, itemKcal: { ...jRef.current.itemKcal, [itemKey(text)]: { kcal } } }),
+    retry: retryById,
+  })
+  /* Extras the reader couldn't finish */
+  type Spot = { key: string; index: number }
   type Note = FoodNote & { kcal?: number }
-  const noteAt = (p: Spot): Note | undefined =>
-    p.mealId ? dayLog(jRef.current, p.key).meals[p.mealId] : dayLog(jRef.current, p.key).extras[p.index ?? -1]
+  const noteAt = (p: Spot): Note | undefined => dayLog(jRef.current, p.key).extras[p.index]
   const editNote = (p: Spot, fn: <T extends Note>(n: T) => T, msg?: ToastMsg) =>
-    change(p.key, d => p.mealId
-      ? (d.meals[p.mealId] ? { ...d, meals: { ...d.meals, [p.mealId]: fn(d.meals[p.mealId]) } } : d)
-      : { ...d, extras: d.extras.map((x, k) => (k === p.index ? fn(x) : x)) }, msg)
+    change(p.key, d => ({ ...d, extras: d.extras.map((x, k) => (k === p.index ? fn(x) : x)) }), msg)
   /** Retry needs his words, or the recording, which is only on the phone that recorded it */
   const canRetry = (n: Note) => !!n.text?.trim() || (!!n.pending?.voice && (!n.pending.by || n.pending.by === deviceId()))
-  /** A fresh round of tries (see useFoodQueue). The rough count stays until the real one arrives. */
+  /** A fresh round of tries (see useFoodQueue) */
   const retryFood = (p: Spot) => editNote(p, n => {
     const was = n.pending!
     return { ...n, pending: { id: was.id, since: Date.now(), ...(was.voice ? { voice: true } : {}), ...(was.by ? { by: was.by } : {}) } }
@@ -240,14 +286,11 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   }
 
   const act = {
-    mealTap: (id: string) => {
-      const l = dayLog(j, viewKey).meals[id]
-      if (!l) mealDone(viewKey, id)
-      else if (l.status === 'done') mealClear(viewKey, id)
-      else setSheet({ kind: 'meal', key: viewKey, id })
-    },
+    // Tap always opens the meal. Hold logs it as planned; on a meal already answered it just opens it.
+    mealTap: (id: string) => setSheet({ kind: 'meal', key: viewKey, id }),
     mealHold: (id: string) => {
-      setSheet({ kind: 'meal', key: viewKey, id })
+      if (dayLog(jRef.current, viewKey).meals[id]) setSheet({ kind: 'meal', key: viewKey, id })
+      else mealDone(viewKey, id)
     },
     workoutTap: () => {
       const e = evalDay(ctx, viewKey)
@@ -311,7 +354,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     const [one] = ctx.coach.bottleWord
     return [
       { target: '.weekcard', radius: 26, title: 'Your week', line: 'Each square is a day. Tap one to see how it went.' },
-      { target: '.meals .tile', radius: 22, title: 'Your meals', line: 'Ate it? Tap it. Hold a meal for more options.' },
+      { target: '.meals .tile', radius: 22, title: 'Your meals', line: 'Tap a meal to open it. Hold to log it as planned.' },
       e.plan.workout
         ? { target: '.pair .tile:first-child', radius: 22, title: 'Your workout', line: 'Trained? Tap it. Hold it for more options.' }
         : { target: '.pair .tile:first-child', radius: 22, title: 'Rest days', line: 'No gym today. Tap it if you feel like training.' },
@@ -329,41 +372,23 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   function renderSheet() {
     if (!sheet) return null
     switch (sheet.kind) {
-      case 'meal': {
-        const l = dayLog(j, sheet.key).meals[sheet.id]
-        if (l?.status === 'swap' && l.pending?.stuck) {
-          const c = catOf(l.cat ?? 'other'), p = { key: sheet.key, mealId: sheet.id }
-          return <FixFoodSheet icon={<Art name={c.icon} color={c.color} size={40} />} label={mealName(sheet.key, sheet.id)} note={l} canRetry={canRetry(l)}
-            onClose={close}
-            onRetry={() => { retryFood(p); close() }}
-            onAgain={() => setSheet({ kind: 'food', key: sheet.key, mode: 'swap', mealId: sheet.id, start: l.text })}
-            onKcal={() => setSheet({ kind: 'kcal', ...p })}
-            onRemove={() => { if (l.pending?.voice) void dropVoice(l.pending.id); mealClear(sheet.key, sheet.id); close() }} />
-        }
-        return <MealSheet ctx={ctx} dayKey={sheet.key} mealId={sheet.id} onClose={close}
-          onAte={() => { mealDone(sheet.key, sheet.id); close() }}
-          onUnmark={() => { mealClear(sheet.key, sheet.id); close() }}
-          onElse={() => setSheet({ kind: 'food', key: sheet.key, mode: 'swap', mealId: sheet.id })}
-          onSkip={() => { mealSkip(sheet.key, sheet.id); close() }} />
-      }
+      case 'meal':
+        return <MealSheet key={`${sheet.key}:${sheet.id}`} ctx={ctx} who={who} dayKey={sheet.key} mealId={sheet.id} startElse={sheet.startElse}
+          onClose={close} act={mealAct(sheet.key, sheet.id)} />
       case 'kcal': {
         const n = noteAt(sheet)
         if (!n) return null
-        return <KcalSheet name={sheet.mealId ? lower(mealName(sheet.key, sheet.mealId)) : foodName(n).toLowerCase()}
+        return <KcalSheet name={foodName(n).toLowerCase()}
           onClose={close} onSave={kcal => { enterKcal(sheet, kcal); close() }} />
       }
       case 'food':
         return <FoodSheet ctx={ctx} mode={sheet.mode} start={sheet.start}
-          title={sheet.mode === 'swap' && sheet.mealId ? `What did you have for ${lower(mealName(sheet.key, sheet.mealId))}?` : undefined}
           onClose={close}
           onPick={f => {
-            if (sheet.mode === 'swap' && sheet.mealId) mealSwap(sheet.key, sheet.mealId, f)
-            else {
-              change(sheet.key, d => ({ ...d, extras: [...d.extras, { ...f, at: at() }] }),
-                f.pending ? laterMsg() : { text: `${f.name ?? 'Extra'} logged`, icon: catOf(f.cat).icon, color: catOf(f.cat).color })
-              // Bring the new tile into view, so he sees where it went
-              window.setTimeout(() => { const el = document.querySelector('.home__scroll'); el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) }, 260)
-            }
+            change(sheet.key, d => ({ ...d, extras: [...d.extras, { ...f, at: at() }] }),
+              f.pending ? laterMsg() : { text: `${f.name ?? 'Extra'} logged`, icon: catOf(f.cat).icon, color: catOf(f.cat).color })
+            // Bring the new tile into view, so he sees where it went
+            window.setTimeout(() => { const el = document.querySelector('.home__scroll'); el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) }, 260)
             close()
           }} />
       case 'workout': {
@@ -431,8 +456,8 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
         return (
           <Sheet onClose={close} label={name}>
             <SheetHead icon={<Art name={c.icon} color={c.color} size={40} />} title={name}
-              line={x.pending ? `Working out the calories. Logged at ${fmtTime(x.at % 1440)}.`
-                : x.name ? `About ${Math.round(x.kcal / 10) * 10} calories, logged at ${fmtTime(x.at % 1440)}.`
+              line={x.pending ? `Calculating calories. Logged at ${fmtTime(x.at % 1440)}.`
+                : x.name ? `About ${Math.round((x.kcal ?? 0) / 10) * 10} calories, logged at ${fmtTime(x.at % 1440)}.`
                 : `${SIZES[x.size ?? 1].label}, logged at ${fmtTime(x.at % 1440)}.`} />
             {x.items && x.items.length > 1 && (
               <div className="ds-rows fs-items">
@@ -448,7 +473,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
         const key = sheet.key, id = sheet.mealId
         return <NightSheet ctx={ctx} dayKey={key} mealId={id} onClose={() => { dismiss(key, id ?? 'workout'); close() }}
           onAte={() => { if (id) mealDone(key, id); close() }}
-          onElse={() => id && setSheet({ kind: 'food', key, mode: 'swap', mealId: id })}
+          onElse={() => id && setSheet({ kind: 'meal', key, id, startElse: true })}
           onSkip={() => { if (id) mealSkip(key, id); close() }}
           onLater={() => { dismiss(key, id ?? 'workout'); close() }}
           onTrained={() => { workoutSet(key, 'done', `${workoutName(key)} done`); close() }}

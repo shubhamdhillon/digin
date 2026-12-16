@@ -5,8 +5,9 @@
 */
 import type { Answers } from '../onboarding/answers'
 import { coachOf, dayPlan, DAY_NAME, shortName, type Coach, type DayPlan, type Weekday } from './plan'
-import { addDays, dateOf, daysBetween, dayLog, mondayOf, weekdayOf, type DayLog, type Journal } from './log'
+import { addDays, dateOf, daysBetween, dayLog, mondayOf, weekdayOf, type DayLog, type Extra, type Journal } from './log'
 import { catOf } from './food'
+import { counted, mealTotal, readMeal, rowName } from './meal'
 
 export type DayState = 'full' | 'part' | 'off' | 'none' | 'open' | 'future' | 'before'
 
@@ -23,6 +24,7 @@ export interface DayEval {
   missed: number       // calories a skipped workout would have burned
   extra: number        // walks and extra sessions
   tooLittle: boolean
+  needs: number        // food with no calories yet: it counts as nothing until he gives a number
   anyLogged: boolean
   unanswered: string[] // meal ids with no answer yet
   skippedWorkout: boolean
@@ -65,6 +67,9 @@ function madeUp(ctx: Ctx, key: string): boolean {
   return false
 }
 
+/** An extra's calories. Food the reader couldn't finish counts as nothing (old logs kept an assumed 400 on it). */
+export const extraKcal = (x: Extra) => (x.pending?.stuck ? 0 : x.kcal ?? 0)
+
 export function evalDay(ctx: Ctx, key: string): DayEval {
   const { coach, j } = ctx
   const plan = planFor(ctx.a, key)
@@ -73,7 +78,7 @@ export function evalDay(ctx: Ctx, key: string): DayEval {
   const open = key === ctx.today
   const base = {
     key, plan, log, rest, p: 1, lost: 0, eaten: 0, over: 0, missed: 0, extra: 0,
-    tooLittle: false, anyLogged: loggedAnything(log), unanswered: [] as string[], skippedWorkout: false, madeUpLater: false,
+    tooLittle: false, needs: 0, anyLogged: loggedAnything(log), unanswered: [] as string[], skippedWorkout: false, madeUpLater: false,
     complete: false, settled: 'open' as DayState,
   }
   if (key > ctx.today) return { ...base, state: 'future' }
@@ -81,14 +86,20 @@ export function evalDay(ctx: Ctx, key: string): DayEval {
   if (key < j.start && !open) return { ...base, state: 'before' }
 
   const unanswered = plan.meals.filter(m => !log.meals[m.id]).map(m => m.id)
-  let eaten = 0
+  let eaten = 0, needs = 0
   for (const m of plan.meals) {
     const l = log.meals[m.id]
     if (!l) { if (!open) eaten += m.kcal; continue }     // forgot to tap: counted as planned
-    if (l.status === 'done') eaten += m.kcal
-    else if (l.status === 'swap') eaten += l.kcal ?? 0
+    if (l.status === 'skip') continue
+    // The same total the meal sheet shows
+    const t = mealTotal(readMeal(m, l))
+    eaten += t.kcal
+    needs += t.needs
   }
-  eaten += log.extras.reduce((s, e) => s + e.kcal, 0)
+  for (const x of log.extras) {
+    eaten += extraKcal(x)
+    if (x.pending?.stuck) needs++
+  }
 
   let missed = 0, extra = 0, skippedWorkout = false, madeUpLater = false
   const w = log.workout
@@ -110,13 +121,14 @@ export function evalDay(ctx: Ctx, key: string): DayEval {
   const over = Math.max(0, eaten - coach.target)
   const p = Math.min(1, 1 - (over + missed - extra) / coach.unit)
   const allAnswered = unanswered.length === 0
-  const tooLittle = (!open || allAnswered) && base.anyLogged && eaten < coach.target * 0.8
+  // Food still needing calories may be the whole gap, so it never reads as eating too little
+  const tooLittle = (!open || allAnswered) && base.anyLogged && needs === 0 && eaten < coach.target * 0.8
   let settled: DayState = p >= 0.9 ? 'full' : p > 0.35 ? 'part' : 'off'
   if (settled === 'full' && tooLittle) settled = 'part'
   const workoutSettled = !plan.workout || ['done', 'skip', 'excused'].includes(w?.status ?? '') || madeUpLater
   const complete = allAnswered && workoutSettled
   const state: DayState = open ? 'open' : settled
-  return { ...base, state, settled, complete, p, lost: Math.max(0, 1 - p), eaten, over, missed, extra, tooLittle, unanswered, skippedWorkout, madeUpLater }
+  return { ...base, state, settled, complete, p, lost: Math.max(0, 1 - p), eaten, needs, over, missed, extra, tooLittle, unanswered, skippedWorkout, madeUpLater }
 }
 
 /** Where today is heading if the rest goes to plan. */
@@ -253,8 +265,9 @@ export function dayLine(ctx: Ctx, e: DayEval): string {
   if (e.lost < 0.1) return e.rest ? 'Rest is part of the plan.' : 'Everything went to plan.'
   if (e.missed >= e.over) return e.over < 50 ? 'Meals were spot on. The gym was the part you missed.' : 'The gym was the biggest part you missed.'
   if (e.over < 250) {
-    const ex = e.log.extras.at(-1) ?? Object.values(e.log.meals).find(m => m.status === 'swap')
-    const what = ex?.name ?? (ex?.cat ? catOf(ex.cat).short : 'The extra')
+    const ex = e.log.extras.at(-1)
+    const added = e.plan.meals.flatMap(m => (e.log.meals[m.id] && e.log.meals[m.id].status !== 'skip' ? counted(readMeal(m, e.log.meals[m.id])).added : []))
+    const what = ex ? ex.name ?? catOf(ex.cat).short : added.length ? rowName(added[added.length - 1]) : 'The extra'
     return `${what.charAt(0).toUpperCase()}${what.slice(1)} cost a little.`
   }
   return `About ${Math.round(e.over / 50) * 50} calories over.`

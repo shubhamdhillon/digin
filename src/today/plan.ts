@@ -25,6 +25,7 @@ export interface MealPlan {
   time: number        // minutes after midnight
   dish: string        // what to eat, short
   portions: string    // the items as written
+  items: string[]     // the same, one line each: the rows of the meal sheet
   kcal: number
   icon: MealIcon
 }
@@ -103,10 +104,10 @@ const isMeal = (m: PlanMeal) => !(m.calories && m.calories[1] < 40)
 function defaultMeals(a: Answers): Omit<MealPlan, 'kcal' | 'id'>[] {
   const t = [clampMin(a.wake + 60), 13 * 60 + 30, 17 * 60, clampMin(Math.min(a.sleep - 150, 21 * 60))]
   return [
-    { name: 'Breakfast', time: t[0], dish: '', portions: '', icon: iconFor(t[0]) },
-    { name: 'Lunch', time: t[1], dish: '', portions: '', icon: iconFor(t[1]) },
-    { name: 'Snack', time: t[2], dish: '', portions: '', icon: iconFor(t[2]) },
-    { name: 'Dinner', time: t[3], dish: '', portions: '', icon: iconFor(t[3]) },
+    { name: 'Breakfast', time: t[0], dish: '', portions: '', items: [], icon: iconFor(t[0]) },
+    { name: 'Lunch', time: t[1], dish: '', portions: '', items: [], icon: iconFor(t[1]) },
+    { name: 'Snack', time: t[2], dish: '', portions: '', items: [], icon: iconFor(t[2]) },
+    { name: 'Dinner', time: t[3], dish: '', portions: '', items: [], icon: iconFor(t[3]) },
   ]
 }
 
@@ -178,6 +179,7 @@ export function dayPlan(a: Answers, day: Weekday): DayPlan {
         time,
         dish: restDish || shortDish(m.items, m.options),
         portions: (restDish ? [restDish] : m.items).join(' · '),
+        items: restDish ? [restDish] : m.items,
         icon: iconFor(time),
       }
     })
