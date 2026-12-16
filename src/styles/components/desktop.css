@@ -18,7 +18,8 @@
     overflow: hidden;
     box-shadow: 0 0 0 10px #0c0d10, 0 0 0 12px #2b2d36, 0 30px 80px rgb(0 0 0 / .55);
   }
-  .desk__phone .app { position: absolute; inset: 0; }
+  /* No real safe areas in the frame: a little room at the top so nothing crowds its rounded corners */
+  .desk__phone .app { position: absolute; inset: 0; --safe-top: 20px; --safe-bottom: 0px; }
   .desk__side { width: 260px; color: var(--text); }
   .desk__mark { width: 56px; height: 56px; display: block; border-radius: 13px; }
   .desk__title { margin-top: 18px; font-size: var(--size-28); font-weight: var(--weight-black); line-height: 1.15; }

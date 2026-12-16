@@ -1,0 +1,190 @@
+/*
+  Keeping one log across every device signed in to the same account.
+
+  Each saved change is stamped (stampJournal): entries get an id and the time
+  they were last changed, removals are written down, and water is counted per
+  device. Two copies are then combined day by day (mergeJournal):
+
+  - Planned meals and the workout hold one answer each: the most recent change wins.
+    Un-ticking is a change too.
+  - Extra food and walks: everything from both devices is kept.
+  - Water: each device's glasses add up.
+  - Anything removed stays removed, unless it was changed again after the removal.
+  - "Not now" answers are kept from both. The earliest start date wins.
+*/
+import { emptyDay, type DayLog, type Journal } from './log'
+
+type Times = Record<string, number>
+type Counts = Record<string, [number, number]>
+interface Stamped { id?: string; t?: number }
+
+/* This device */
+const DEVICE = 'digin.device'
+export function newId(): string {
+  // randomUUID only exists on https and localhost: a phone testing over the local network has neither
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto && window.isSecureContext) return crypto.randomUUID()
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`
+}
+export function deviceId(): string {
+  try {
+    const known = localStorage.getItem(DEVICE)
+    if (known) return known
+    const id = newId()
+    localStorage.setItem(DEVICE, id)
+    return id
+  } catch {
+    return 'this-device'   // no storage at all: nothing is kept between visits anyway
+  }
+}
+
+/* Comparing */
+function stable(v: unknown): string {
+  return JSON.stringify(v, (_, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x)
+}
+/** Same contents, whenever each was last changed. */
+function same(a: object, b: object): boolean {
+  return stable({ ...a, t: undefined }) === stable({ ...b, t: undefined })
+}
+export function sameJournal(a: Journal, b: Journal): boolean {
+  return stable(a) === stable(b)
+}
+
+/* Combining small maps */
+function latest(a?: Times, b?: Times): Times {
+  const out: Times = { ...a }
+  for (const [k, t] of Object.entries(b ?? {})) out[k] = Math.max(out[k] ?? 0, t)
+  return out
+}
+function counts(a?: Counts, b?: Counts): Counts {
+  const out: Counts = { ...a }
+  for (const [k, [add, rem]] of Object.entries(b ?? {})) {
+    const [a0, r0] = out[k] ?? [0, 0]
+    out[k] = [Math.max(a0, add), Math.max(r0, rem)]
+  }
+  return out
+}
+const total = (c: Counts) => Object.values(c).reduce((n, [add, rem]) => n + add - rem, 0)
+const filled = <T extends object>(o: T): T | undefined => (Object.keys(o).length ? o : undefined)
+
+/* Stamping one change */
+function stampOne<T extends object & Stamped>(prev: T | undefined, next: T, now: number): T {
+  return prev && same(prev, next) ? { ...next, t: prev.t ?? now } : { ...next, t: now }
+}
+function stampList<T extends object & Stamped>(prev: T[], next: T[], removed: Times, now: number): T[] {
+  const before = new Map(prev.filter(x => x.id).map(x => [x.id!, x]))
+  const out = next.map(x => (x.id ? stampOne(before.get(x.id), x, now) : { ...x, id: newId(), t: now }))
+  const kept = new Set(out.map(x => x.id))
+  for (const id of before.keys()) if (!kept.has(id)) removed[id] = now
+  return out
+}
+/** Food waiting for its calories is marked with the device that saved it. */
+function own<T extends { pending?: { by?: string } }>(x: T): T {
+  return x.pending && !x.pending.by ? { ...x, pending: { ...x.pending, by: deviceId() } } : x
+}
+
+/** One day after a change, with the change written down so it can be merged. */
+export function stampDay(prev: DayLog, next: DayLog, now = Date.now()): DayLog {
+  const removed = latest(prev.removed, next.removed)
+
+  const meals: DayLog['meals'] = {}
+  for (const [id, m] of Object.entries(next.meals)) meals[id] = stampOne(prev.meals[id], own(m), now)
+  for (const id of Object.keys(prev.meals)) if (!(id in next.meals)) removed[`m:${id}`] = now
+
+  if (prev.workout && !next.workout) removed.w = now
+
+  // Callers just set water; the difference goes on this device's count
+  const waterBy = counts(prev.waterBy, next.waterBy)
+  const diff = next.water - total(waterBy)
+  if (diff) {
+    const [add, rem] = waterBy[deviceId()] ?? [0, 0]
+    waterBy[deviceId()] = diff > 0 ? [add + diff, rem] : [add, rem - diff]
+  }
+
+  const day: DayLog = {
+    ...next,
+    meals,
+    extras: stampList(prev.extras, next.extras.map(own), removed, now),
+    walks: stampList(prev.walks, next.walks, removed, now),
+    removed: filled(removed),
+    waterBy: filled(waterBy),
+  }
+  if (next.workout) day.workout = stampOne(prev.workout, next.workout, now)
+  else delete day.workout
+  return day
+}
+
+/** The journal after a change (an action, an undo, or calories coming in), stamped. */
+export function stampJournal(prev: Journal, next: Journal, now = Date.now()): Journal {
+  const days: Journal['days'] = {}
+  for (const key of new Set([...Object.keys(prev.days), ...Object.keys(next.days)])) {
+    const p = prev.days[key]
+    const n = next.days[key]
+    // Undo can take a whole day away: it becomes an empty day that remembers what was removed
+    days[key] = p === n ? n : stampDay(p ?? emptyDay(), n ?? emptyDay(), now)
+  }
+  return { ...next, days }
+}
+
+/* Merging two copies */
+/** The newer of two answers, unless it was removed after that. Ties keep the first. */
+function pick<T extends Stamped>(a: T | undefined, b: T | undefined, gone: number | undefined): T | undefined {
+  const win = !a ? b : !b ? a : (b.t ?? 0) > (a.t ?? 0) ? b : a
+  return win && (gone === undefined || (win.t ?? 0) > gone) ? win : undefined
+}
+function mergeList<T extends Stamped>(a: T[], b: T[], removed: Times): T[] {
+  const key = (x: T) => x.id ?? stable(x)
+  const fromB = new Map(b.map(x => [key(x), x]))
+  const out: T[] = []
+  const seen = new Set<string>()
+  // This device's order first, then what only the other one has
+  for (const x of [...a, ...b]) {
+    const k = key(x)
+    if (seen.has(k)) continue
+    seen.add(k)
+    const win = pick(a.find(y => key(y) === k), fromB.get(k), x.id ? removed[x.id] : undefined)
+    if (win) out.push(win)
+  }
+  return out
+}
+
+export function mergeDay(a: DayLog, b: DayLog): DayLog {
+  const removed = latest(a.removed, b.removed)
+  const meals: DayLog['meals'] = {}
+  for (const id of new Set([...Object.keys(a.meals), ...Object.keys(b.meals)])) {
+    const m = pick(a.meals[id], b.meals[id], removed[`m:${id}`])
+    if (m) meals[id] = m
+  }
+  const waterBy = counts(a.waterBy, b.waterBy)
+  const dismissed = [...new Set([...(a.dismissed ?? []), ...(b.dismissed ?? [])])]
+  const day: DayLog = {
+    meals,
+    water: Math.max(0, total(waterBy)),
+    extras: mergeList(a.extras, b.extras, removed),
+    walks: mergeList(a.walks, b.walks, removed),
+  }
+  const workout = pick(a.workout, b.workout, removed.w)
+  if (workout) day.workout = workout
+  if (dismissed.length) day.dismissed = dismissed
+  if (filled(removed)) day.removed = removed
+  if (filled(waterBy)) day.waterBy = waterBy
+  return day
+}
+
+const isJournal = (j: unknown): j is Journal =>
+  !!j && typeof j === 'object' && typeof (j as Journal).start === 'string' && !!(j as Journal).days
+
+/** This device's copy combined with another (the account's). Never loses either side's entries. */
+export function mergeJournal(mine: Journal, theirs: unknown): Journal {
+  if (!isJournal(theirs)) return mine
+  const days: Journal['days'] = {}
+  for (const key of new Set([...Object.keys(mine.days), ...Object.keys(theirs.days)])) {
+    const a = mine.days[key]
+    const b = theirs.days[key]
+    days[key] = a && b ? mergeDay(a, b) : (a ?? b)
+  }
+  const first = (x: string, y?: string) => (y && y < x ? y : x)
+  return { start: first(mine.start, theirs.start), joined: first(mine.joined, theirs.joined), days }
+}

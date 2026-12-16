@@ -1,7 +1,9 @@
 /*
   What he actually did, day by day. Saved on the phone first, so a tap
-  is never lost without signal. A day runs from 4 am to 4 am, so a late
-  dinner after midnight still belongs to the evening before.
+  is never lost without signal, then sent to his account (useJournalSync),
+  so every device he signs in on shows the same log. How two devices'
+  copies are combined is in merge.ts. A day runs from 4 am to 4 am, so a
+  late dinner after midnight still belongs to the evening before.
 */
 import { WEEKDAYS, type Weekday } from './plan'
 
@@ -10,12 +12,15 @@ export type MealStatus = 'done' | 'swap' | 'skip'
 export interface FoodNote {
   name?: string; text?: string; items?: { name: string; kcal: number }[]
   /** Saved before the calories were worked out. The app finishes it by itself, then removes this. */
-  pending?: { id: string; since: number; voice?: boolean; stuck?: boolean }
+  /** by: the device that saved it. A recording only exists on that device, so only it can read one. */
+  pending?: { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string }
 }
-export interface MealLog extends FoodNote { status: MealStatus; at: number; cat?: FoodCat; size?: Size; kcal?: number }
-export interface WorkoutLog { status: 'done' | 'skip' | 'excused' | 'planned'; at?: number; makeupFor?: string }
-export interface Extra extends FoodNote { cat: FoodCat; size?: Size; kcal: number; at: number }
-export interface Walk { min: number; at: number }
+/* t is when the entry was last changed (ms since 1970), id tells the same entry
+   apart on two devices. Both are filled in when a change is saved (stampJournal). */
+export interface MealLog extends FoodNote { status: MealStatus; at: number; cat?: FoodCat; size?: Size; kcal?: number; t?: number }
+export interface WorkoutLog { status: 'done' | 'skip' | 'excused' | 'planned'; at?: number; makeupFor?: string; t?: number }
+export interface Extra extends FoodNote { cat: FoodCat; size?: Size; kcal: number; at: number; id?: string; t?: number }
+export interface Walk { min: number; at: number; id?: string; t?: number }
 
 export interface DayLog {
   meals: Record<string, MealLog>
@@ -24,6 +29,11 @@ export interface DayLog {
   extras: Extra[]
   walks: Walk[]
   dismissed?: string[]   // meals he said "Not now" to at night
+  /** What was removed and when, so another device's copy doesn't bring it back.
+   *  Keys: "m:<meal id>", "w" for the workout, or an extra's or walk's id. */
+  removed?: Record<string, number>
+  /** Glasses of water per device: [added, taken away]. water is their total. */
+  waterBy?: Record<string, [number, number]>
 }
 
 export interface Journal {
@@ -57,9 +67,20 @@ export function minutesNow(now = new Date()): number {
   return m < 4 * 60 ? m + 1440 : m
 }
 
-const KEY = (who: string) => `digin.journal.v1.${who || 'me'}`
+const KEY = (who: string) => `digin.journal.v2.${who || 'me'}`
+
+/** Logs from before the account sync are dropped, not converted. */
+function dropOldLogs() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i)
+      if (k?.startsWith('digin.journal.v1.')) localStorage.removeItem(k)
+    }
+  } catch { /* ignore */ }
+}
 
 export function loadJournal(who: string, now = new Date()): Journal {
+  dropOldLogs()
   try {
     const raw = localStorage.getItem(KEY(who))
     if (raw) {

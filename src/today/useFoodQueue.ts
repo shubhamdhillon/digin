@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
 import { dropVoice, loadVoice, readFood, ReadFoodError, takeInflight, type FoodRead } from '../lib/readFood'
 import { UNKNOWN_KCAL } from './food'
 import type { DayLog, Extra, FoodNote, Journal, MealLog } from './log'
+import { deviceId } from './merge'
 
 type Note = FoodNote & { kcal?: number }
 interface Waiting { id: string; text?: string; voice: boolean; since: number; kcal: number }
@@ -19,7 +20,9 @@ const ROUGH_AFTER = 10 * 60_000                          // unread this long: co
 function waiting(j: Journal): Waiting[] {
   const out: Waiting[] = []
   const add = (n: Note) => {
-    if (n.pending && !n.pending.stuck) out.push({ id: n.pending.id, text: n.text, voice: !!n.pending.voice, since: n.pending.since, kcal: n.kcal ?? 0 })
+    // A recording saved on another device isn't here to read: that device finishes it
+    const elsewhere = n.pending?.voice && n.pending.by && n.pending.by !== deviceId()
+    if (n.pending && !n.pending.stuck && !elsewhere) out.push({ id: n.pending.id, text: n.text, voice: !!n.pending.voice, since: n.pending.since, kcal: n.kcal ?? 0 })
   }
   for (const d of Object.values(j.days)) {
     d.extras.forEach(add)

@@ -25,7 +25,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     /* Room at the bottom for the nav and a toast, so the last tile is never hidden under either */
-    padding: max(18px, env(safe-area-inset-top)) 18px calc(var(--nav-h) + 84px);
+    padding: calc(var(--safe-top) + 12px) 18px calc(var(--nav-h) + 84px);
   }
 
   /* Holding a tile opens its options: stop iPhone selecting text or showing its own menu */
