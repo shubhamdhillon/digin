@@ -1,6 +1,7 @@
 /*
   The signed-in app: Today and Journey, with the sheets they open.
-  Every tap is saved on the phone straight away, so nothing waits for signal.
+  Every tap is saved on the phone straight away, so nothing waits for signal,
+  then sent to the account so it follows the person to every device.
 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
@@ -17,6 +18,7 @@ import { catOf, foodName, SIZES } from '../today/food'
 import { useFoodQueue } from '../today/useFoodQueue'
 import { useJournalSync } from '../today/useJournalSync'
 import { stampJournal } from '../today/merge'
+import { InstallCard } from '../today/InstallCard'
 import { dropVoice, type FoodRead } from '../lib/readFood'
 import { fmtTime, MEAL_COLOR, shortName } from '../today/plan'
 import {
@@ -121,6 +123,10 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   const today = todayKey(clock)
   const ctx = useMemo(() => makeCtx(a, j, today, minutesNow(clock)), [a, j, today, clock])
   const viewKey = fillKey ?? today
+  // Anything logged on any day (a rest-day session only planned doesn't count). Undoing the only entry hides it again.
+  const logged = useMemo(() => Object.values(j.days).some(d =>
+    Object.keys(d.meals).length > 0 || d.water > 0 || d.extras.length > 0 || d.walks.length > 0
+    || (!!d.workout && d.workout.status !== 'planned')), [j])
 
   // Filling in only works for yesterday; it ends when the day moves on
   useEffect(() => { if (fillKey && fillKey !== addDays(today, -1)) setFillKey(null) }, [fillKey, today])
@@ -414,6 +420,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   return (
     <main className="home">
       <div className="home__scroll">
+        {tab === 'today' && !fillKey && tourDone && <InstallCard logged={logged} />}
         {tab === 'today'
           ? <TodayView ctx={ctx} viewKey={viewKey} fill={!!fillKey} justLit={justLit} act={act} />
           : <JourneyView ctx={ctx} onWeek={monday => setSheet({ kind: 'week', monday })} />}

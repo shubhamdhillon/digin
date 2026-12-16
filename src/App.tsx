@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { StickerDefs } from './components/Stickers'
 import Splash from './screens/Splash'
 import Welcome from './screens/Welcome'
-import Install from './screens/Install'
 import Onboarding from './screens/Onboarding'
 import PlanReveal from './screens/PlanReveal'
 import Email, { AFTER_GOOGLE } from './screens/Email'
 import Code from './screens/Code'
 import Home from './screens/Home'
 import { startEdgeSwipes, startHardwareBack } from './lib/swipeNav'
-import { canPromptInstall, isDesktop, isInstalled, promptInstall } from './lib/device'
+import { isDesktop } from './lib/device'
 import DesktopFrame from './components/DesktopFrame'
 import { supabase } from './lib/supabase'
 import { clearAnswers, loadAnswers,  type Answers } from './onboarding/answers'
@@ -20,14 +19,14 @@ import { buildPlan } from './onboarding/plan'
   Splash → Welcome
     Start my journey      → setup questions → plan → email → code → saved → home
     I already have one    → email → code → home
-  On a laptop it runs straight in the browser, inside a phone-sized frame.
-  On a phone's browser tab both buttons go to "add to home screen" first: iPhone keeps
-  the home-screen app's data apart from Safari's, so answers given in Safari
-  would be lost after installing.
+  The whole app works in a phone's browser tab; on a laptop it sits inside a
+  phone-sized frame. Once something is logged, Today suggests adding it to the
+  home screen (today/InstallCard). Nothing is lost by installing later: the plan
+  and the Today log live in the account, so they follow the person.
 */
 const SIGNED_IN = 'digin.signedIn'
 
-type Screen = 'splash' | 'welcome' | 'install' | 'setup' | 'plan' | 'email' | 'code' | 'in'
+type Screen = 'splash' | 'welcome' | 'setup' | 'plan' | 'email' | 'code' | 'in'
 type Mode = 'save' | 'signin'
 
 export default function App() {
@@ -84,19 +83,10 @@ export default function App() {
   const [under, setUnder] = useState(false)
   const splashLeaving = useCallback((welcomeNext: boolean) => { if (welcomeNext) setUnder(true) }, [])
 
-  async function needsInstall(): Promise<boolean> {
-    if (isInstalled() || isDesktop()) return false
-    if (canPromptInstall()) { await promptInstall(); return true }
-    setScreen('install')
-    return true
-  }
-
-  async function start() {
-    if (await needsInstall()) return
+  function start() {
     setScreen('setup')
   }
-  async function signIn() {
-    if (await needsInstall()) return
+  function signIn() {
     setMode('signin')
     setScreen('email')
   }
@@ -130,7 +120,6 @@ export default function App() {
       <StickerDefs />
       {(screen === 'welcome' || (screen === 'splash' && under)) && <Welcome onStart={start} onSignIn={signIn} />}
       {screen === 'splash' && <Splash onDone={afterSplash} onLeave={splashLeaving} toWelcome={toWelcome} />}
-      {screen === 'install' && <Install onBack={() => setScreen('welcome')} />}
       {screen === 'setup' && (
         <Onboarding key={editing ?? 'all'} only={editing ?? undefined} onExit={() => setScreen('welcome')} onDone={a => { setAnswers(prev => ({ ...a, container: prev.container ?? a.container })); setEditing(null); setScreen('plan') }} />
       )}
