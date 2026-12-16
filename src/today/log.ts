@@ -8,20 +8,46 @@
 import { WEEKDAYS, type Weekday } from './plan'
 
 export type MealStatus = 'done' | 'swap' | 'skip'
+/** Food being read, or that the reader couldn't finish.
+    by: the device that saved it. A recording only exists on that device, so only it can read one.
+    tries: failed attempts so far (see useFoodQueue). stuck + failed: the reader kept failing, so it asks
+    him to retry or enter the calories; stuck alone: the reader couldn't make out what he said. */
+export interface Pending { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string; tries?: number; failed?: boolean }
 /** What he typed or said, and how it was read. Only on food the reader estimated. */
 export interface FoodNote {
   name?: string; text?: string; items?: { name: string; kcal: number }[]
   /** Saved before the calories were worked out. The app finishes it by itself, then removes this. */
-  /** by: the device that saved it. A recording only exists on that device, so only it can read one. */
-  /** tries: failed attempts so far (see useFoodQueue). stuck + failed: the reader kept failing, so it asks
-      him to retry or enter the calories; stuck alone: the reader couldn't make out what he said. */
-  pending?: { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string; tries?: number; failed?: boolean }
+  pending?: Pending
+}
+/** One row of a meal: a line of the plan, or food he added. */
+export interface MealItem {
+  id: string              // planned: "p0", "p1"… (its place in the plan); added: a new id
+  text: string            // the plan's line as written, or his words ('' for a voice note not read yet)
+  name?: string           // added food: the reader's name for it
+  plan?: true             // came from the plan
+  for?: string            // his version of a plan line: the id of the line it replaces (that line is struck)
+  struck?: number         // planned only: when he crossed it out
+  kcal?: number           // whole calories. Missing: not known yet, or needs calories
+  own?: true              // he entered the number himself, so it isn't an estimate
+  cat?: FoodCat
+  pending?: Pending
+  t?: number              // last change, so two devices merge row by row
 }
 /* t is when the entry was last changed (ms since 1970), id tells the same entry
-   apart on two devices. Both are filled in when a change is saved (stampJournal). */
-export interface MealLog extends FoodNote { status: MealStatus; at: number; cat?: FoodCat; size?: Size; kcal?: number; t?: number }
+   apart on two devices. Both are filled in when a change is saved (stampJournal).
+   A meal logged since the meal sheet (Dec 2026) is 'done' with rows: a copy of every row, struck ones
+   included, and the plan's calories at the time (planKcal), so the day never changes when the plan does.
+   'swap' and the FoodNote fields are only read from older logs (see readMeal in meal.ts). */
+export interface MealLog extends FoodNote {
+  status: MealStatus; at: number; cat?: FoodCat; size?: Size; kcal?: number; t?: number
+  planKcal?: number
+  rows?: MealItem[]
+  planOff?: true          // "Something else": none of the plan was eaten
+  gone?: Record<string, number>   // rows removed, and when
+}
 export interface WorkoutLog { status: 'done' | 'skip' | 'excused' | 'planned'; at?: number; makeupFor?: string; t?: number }
-export interface Extra extends FoodNote { cat: FoodCat; size?: Size; kcal: number; at: number; id?: string; t?: number }
+/** kcal is missing while it's being read, or when it needs calories: it counts as nothing. */
+export interface Extra extends FoodNote { cat: FoodCat; size?: Size; kcal?: number; at: number; id?: string; t?: number }
 export interface Walk { min: number; at: number; id?: string; t?: number }
 
 export interface DayLog {
@@ -38,10 +64,15 @@ export interface DayLog {
   waterBy?: Record<string, [number, number]>
 }
 
+/** The calories of one plan line, read once when he first crosses it out, then kept for good. */
+export interface ItemKcal { kcal?: number; pending?: Pending; t?: number }
+
 export interface Journal {
   start: string                 // first scored day, yyyy-mm-dd
   joined: string                // the day he first opened Today
   days: Record<string, DayLog>
+  /** Plan lines' calories, by the line's words (see itemKey in meal.ts) */
+  itemKcal?: Record<string, ItemKcal>
 }
 
 export type FoodCat = 'home' | 'fruit' | 'pizza' | 'burger' | 'fried' | 'sweets' | 'packaged' | 'drinks' | 'takeaway' | 'other'

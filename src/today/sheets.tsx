@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sheet, SheetButton, SheetHead } from './Sheet'
 import { Art, WaterDrop } from './Art'
 import { DaySquare } from './Week'
-import { PICKS, SIZES, UNKNOWN_KCAL, catOf, foodName, kcalOf } from './food'
+import { PICKS, SIZES, catOf, foodName, kcalOf } from './food'
+import { counted, eatenLine, mealTotal, readMeal, rowName } from './meal'
 import { canRecord, handOff, readFood, ReadFoodError, saveVoice, startRecording, type FoodInput, type FoodRead, type Recording } from '../lib/readFood'
 import { fmtTime, MEAL_COLOR, shortName } from './plan'
 import Stepper from '../components/inputs/Stepper'
 import { addDays, type FoodCat, type FoodNote, type Size } from './log'
 import {
-  coachNote, dayLine, dayName, dayTitle, evalDay, evalWeek, fmtDate, lower, projectToday, relDay, wayBack,
+  coachNote, dayLine, dayName, dayTitle, evalDay, evalWeek, fmtDate, lower, planFor, projectToday, relDay, wayBack,
   type Ctx, type DayEval,
 } from './score'
 
@@ -23,8 +24,10 @@ function rowsFor(ctx: Ctx, e: DayEval) {
     const l = e.log.meals[m.id]
     const icon = <Art name={l?.status === 'swap' && l.cat ? catOf(l.cat).icon : m.icon} color={l?.status === 'swap' && l.cat ? catOf(l.cat).color : MEAL_COLOR[m.icon]} size={22} muted={l?.status === 'skip'} />
     if (future) rows.push({ icon, name: shortName(m.name), value: fmtTime(m.time), tone: 'dim' })
-    else if (l?.status === 'done') rows.push({ icon, name: shortName(m.name), value: 'On plan' })
-    else if (l?.status === 'swap') rows.push({ icon, name: shortName(m.name), value: l.pending?.stuck ? 'Needs a fix' : `${foodName(l)} instead`, tone: 'warm' })
+    else if (l?.status === 'done' || l?.status === 'swap') {
+      const s = eatenLine(mealTotal(readMeal(m, l)))
+      rows.push({ icon, name: shortName(m.name), value: s.text, tone: s.tone === 'needs' ? 'warm' : undefined })
+    }
     else if (l?.status === 'skip') rows.push({ icon, name: shortName(m.name), value: 'Skipped', tone: 'dim' })
     else if (open) rows.push({ icon, name: shortName(m.name), value: ctx.now > m.time + 90 ? `Was at ${fmtTime(m.time)}` : fmtTime(m.time), tone: 'dim' })
     else rows.push({ icon, name: shortName(m.name), value: 'Not logged', tone: 'dim' })
@@ -142,39 +145,6 @@ export function WeekSheet({ ctx, monday, onClose, onDay }: { ctx: Ctx; monday: s
   )
 }
 
-/* ---------- Meal options (hold) ---------- */
-
-export function MealSheet({ ctx, dayKey, mealId, onClose, onAte, onUnmark, onElse, onSkip }: {
-  ctx: Ctx; dayKey: string; mealId: string; onClose: () => void; onAte: () => void; onUnmark: () => void; onElse: () => void; onSkip: () => void
-}) {
-  const e = evalDay(ctx, dayKey)
-  const m = e.plan.meals.find(x => x.id === mealId)
-  if (!m) return null
-  const l = e.log.meals[mealId]
-  const line = l?.status === 'done' ? `Eaten at ${fmtTime(l.at % 1440)}`
-    : l?.status === 'swap' && l.pending?.stuck ? "Couldn't make that out. Tell us again."
-    : l?.status === 'swap' && l.pending ? 'Working out the calories'
-    : l?.status === 'swap' ? `Had ${l.name ? l.name.toLowerCase() : catOf(l.cat ?? 'other').short} instead`
-    : l?.status === 'skip' ? 'Skipped'
-    : `Planned for ${fmtTime(m.time)}`
-  return (
-    <Sheet onClose={onClose} label={m.name}>
-      <SheetHead icon={<Art name={m.icon} color={MEAL_COLOR[m.icon]} size={40} />} title={m.name} line={line} />
-      {(m.dish || m.portions) && (
-        <div className="ms-dish">
-          <b>{m.dish || m.portions}</b>
-          {m.portions && m.portions.replace(/ · /g, ', ') !== m.dish && <span>{m.portions}</span>}
-        </div>
-      )}
-      {l?.status !== 'done' && <SheetButton kind="main" onClick={onAte}>I ate this</SheetButton>}
-      {l?.status === 'done' && <SheetButton kind="main" onClick={onUnmark}>Not eaten yet</SheetButton>}
-      <SheetButton onClick={onElse}>I had something else</SheetButton>
-      {l?.status !== 'skip' && <SheetButton kind="quiet" onClick={onSkip}>I skipped it</SheetButton>}
-      {l?.status === 'skip' && <SheetButton kind="quiet" onClick={onUnmark}>Not skipped after all</SheetButton>}
-    </Sheet>
-  )
-}
-
 /* ---------- Workout options (hold) ---------- */
 
 export function WorkoutSheet({ ctx, dayKey, onClose, onDone, onSkip, onExcuse, onUndo }: {
@@ -286,8 +256,14 @@ function recentFoods(ctx: Ctx, max = 4): FoodEntry[] {
   for (const key of Object.keys(ctx.j.days).sort().reverse().slice(0, 21)) {
     const d = ctx.j.days[key]
     const notes: (FoodEntry & { at: number })[] = [
-      ...d.extras.map(x => ({ ...x })),
-      ...Object.values(d.meals).filter(m => m.status === 'swap' && m.cat && m.kcal !== undefined).map(m => ({ cat: m.cat!, kcal: m.kcal!, name: m.name, text: m.text, items: m.items, at: m.at })),
+      ...d.extras.filter(x => x.kcal !== undefined && !x.pending).map(x => ({ ...x, kcal: x.kcal! })),
+      // Food he added to a meal
+      ...Object.entries(d.meals).flatMap(([id, m]) => {
+        const plan = planFor(ctx.a, key).meals.find(p => p.id === id)
+        if (!plan || m.status === 'skip') return []
+        return counted(readMeal(plan, m)).added.filter(r => r.kcal !== undefined && !r.pending)
+          .map(r => ({ cat: r.cat ?? 'other' as FoodCat, kcal: r.kcal!, name: rowName(r), text: r.text, at: m.at }))
+      }),
     ].sort((a, b) => b.at - a.at)
     for (const n of notes) {
       if (!n.name || seen.has(n.name.toLowerCase())) continue
@@ -302,7 +278,7 @@ function recentFoods(ctx: Ctx, max = 4): FoodEntry[] {
 const about = (kcal: number) => `About ${(Math.round(kcal / 10) * 10).toLocaleString('en-IN')} calories`
 
 export function FoodSheet({ ctx, mode, title, start, onClose, onPick }: {
-  ctx: Ctx; mode: 'swap' | 'extra' | 'ask'; title?: string; start?: string; onClose: () => void; onPick: (f: FoodEntry) => void
+  ctx: Ctx; mode: 'extra' | 'ask'; title?: string; start?: string; onClose: () => void; onPick: (f: FoodEntry) => void
 }) {
   type Stage = 'write' | 'listen' | 'reading' | 'result' | 'size'
   const [stage, setStage] = useState<Stage>('write')
@@ -349,7 +325,8 @@ export function FoodSheet({ ctx, mode, title, start, onClose, onPick }: {
     const tries = err && err.kind !== 'offline' ? 1 : 0
     const refused = err?.kind === 'rejected'
     onPick({
-      cat: 'other', kcal: refused ? UNKNOWN_KCAL : 0, ...(voice ? {} : { text: input.text }),
+      // No number until it's read: it counts as nothing meanwhile
+      cat: 'other', kcal: 0, ...(voice ? {} : { text: input.text }),
       pending: { id, since: Date.now(), ...(voice ? { voice: true } : {}), ...(tries ? { tries } : {}), ...(refused ? { stuck: true, failed: true } : {}) },
     })
   }
@@ -552,7 +529,7 @@ function FoodItems({ items }: { items: { name: string; kcal: number }[] }) {
   )
 }
 
-function MicIcon() {
+export function MicIcon() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
       <rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor" />
@@ -629,7 +606,7 @@ export function FixFoodSheet({ icon, label, note, canRetry, onClose, onRetry, on
     : canRetry ? 'From your voice note.' : 'The voice note is on the phone you recorded it on.'
   return (
     <Sheet onClose={onClose} label={label}>
-      <SheetHead icon={icon} title={failed ? "Couldn't work out calories" : "Couldn't make this out"} line={words} />
+      <SheetHead icon={icon} title={failed ? 'Needs calories' : "Couldn't make this out"} line={words} />
       {failed && canRetry && <SheetButton kind="main" onClick={onRetry}>Retry</SheetButton>}
       {!failed && <SheetButton kind="main" onClick={onAgain}>Tell us again</SheetButton>}
       <SheetButton kind={failed && !canRetry ? 'main' : 'second'} onClick={onKcal}>Enter calories myself</SheetButton>
@@ -640,7 +617,7 @@ export function FixFoodSheet({ icon, label, note, canRetry, onClose, onRetry, on
 
 /** He knows the number: the reader isn't needed. */
 export function KcalSheet({ name, onClose, onSave }: { name: string; onClose: () => void; onSave: (kcal: number) => void }) {
-  const [kcal, setKcal] = useState(UNKNOWN_KCAL)
+  const [kcal, setKcal] = useState(0)
   return (
     <Sheet onClose={onClose} label="Enter calories">
       <SheetHead title="How many calories?" line={`For ${name}. Your best guess is fine.`} />

@@ -1,0 +1,137 @@
+/*
+  A meal he has started changing but not logged yet: crossed-out lines, food he
+  added, and anything half-typed. Kept on this phone until the meal is logged or
+  its day ends, so closing the sheet (or a swipe down) never loses what he typed.
+  Opening the meal again shows it as he left it.
+
+  A draft is not the log: nothing here is sent to the account. When he logs the
+  meal, its rows go into the log through store(), and any food still being read
+  is handed to the queue (useFoodQueue), which finishes it there.
+
+  Food he adds to a draft is read here, so the number is ready whether the sheet
+  is open or not. Offline it waits, and tries again the next time the sheet opens.
+*/
+import { useSyncExternalStore } from 'react'
+import { handOff, loadVoice, dropVoice, readFood, ReadFoodError, type FoodInput, type FoodRead } from '../lib/readFood'
+import { addDays, dateOf, todayKey, type MealItem } from './log'
+import { rowsFromRead } from './meal'
+
+/** A row open for changing: his words, and the number when he set it himself. */
+export interface Editing { id: string; text: string; kcal?: number; own?: boolean }
+
+export interface Draft {
+  rows?: MealItem[]      // missing on a logged meal: its rows are in the log
+  planOff?: true         // "Something else"
+  typing?: string        // the Add item row is open, with these words
+  edit?: Editing
+  t: number              // when it was last changed
+}
+
+type Drafts = Record<string, Draft>
+
+const KEY = (who: string) => `digin.drafts.v1.${who || 'me'}`
+const at = (day: string, meal: string) => `${day}|${meal}`
+
+/** When an app day ends: 4 am the next morning. */
+const dayEnd = (day: string) => { const d = dateOf(addDays(day, 1)); d.setHours(4); return d.getTime() }
+
+/** A draft lasts until its day ends. One made while filling in yesterday lasts while yesterday can be filled in. */
+function fresh(key: string, d: Draft, now: number): boolean {
+  const day = key.split('|')[0]
+  if (now < dayEnd(day)) return true
+  return day === addDays(todayKey(new Date(now)), -1) && d.t >= dayEnd(day)
+}
+
+let who = ''
+let all: Drafts = {}
+let loaded = false
+const listeners = new Set<() => void>()
+
+function load(w: string) {
+  if (w === who && loaded) return
+  who = w
+  loaded = true
+  try { all = JSON.parse(localStorage.getItem(KEY(w)) ?? '{}') as Drafts } catch { all = {} }
+  purge()
+}
+
+function purge() {
+  const now = Date.now()
+  const keep: Drafts = {}
+  for (const [k, d] of Object.entries(all)) {
+    if (fresh(k, d, now)) keep[k] = d
+    else for (const r of d.rows ?? []) if (r.pending?.voice) void dropVoice(r.pending.id)
+  }
+  if (Object.keys(keep).length !== Object.keys(all).length) { all = keep; persist() }
+}
+
+function persist() {
+  try { localStorage.setItem(KEY(who), JSON.stringify(all)) } catch { /* storage full or private mode */ }
+  for (const l of listeners) l()
+}
+
+export function getDraft(w: string, day: string, meal: string): Draft | undefined {
+  load(w)
+  return all[at(day, meal)]
+}
+
+/** Replaces a meal's draft. null (or nothing left in it) removes it. */
+export function putDraft(w: string, day: string, meal: string, d: Draft | null) {
+  load(w)
+  const k = at(day, meal)
+  const empty = !d || (!d.rows && !d.planOff && d.typing === undefined && !d.edit)
+  if (empty) { if (!(k in all)) return; const next = { ...all }; delete next[k]; all = next }
+  else all = { ...all, [k]: { ...d, t: Date.now() } }
+  persist()
+}
+
+function subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } }
+
+/** The draft for one meal, kept up to date as reads come back. */
+export function useDraft(w: string, day: string, meal: string): Draft | undefined {
+  load(w)
+  return useSyncExternalStore(subscribe, () => all[at(day, meal)])
+}
+
+/* ---------- Reading food added to a draft ---------- */
+
+const running = new Map<string, Promise<FoodRead>>()
+
+/** Changes one row of a draft, wherever it is now. Gone (logged, removed, changed again): nothing happens. */
+function patchRow(w: string, pendingId: string, fn: (r: MealItem) => MealItem[]) {
+  load(w)
+  for (const [k, d] of Object.entries(all)) {
+    if (!d.rows?.some(r => r.pending?.id === pendingId)) continue
+    all = { ...all, [k]: { ...d, rows: d.rows.flatMap(r => (r.pending?.id === pendingId ? fn(r) : [r])) } }
+    persist()
+    return
+  }
+}
+
+/** Reads one added row. The answer lands in the draft, even if the sheet has closed. */
+export function readRow(w: string, row: MealItem, input?: FoodInput) {
+  const p = row.pending
+  if (!p || p.stuck || running.has(p.id)) return
+  const job = (input ? Promise.resolve(input)
+    : p.voice ? loadVoice(p.id).then(a => { if (!a) throw new ReadFoodError('too-long'); return { audio: a } as FoodInput })
+    : row.text.trim() ? Promise.resolve({ text: row.text.trim() }) : Promise.reject(new ReadFoodError('too-long')))
+    .then(i => readFood(i))
+  running.set(p.id, job)
+  job.then(r => {
+    if (r.notFood) patchRow(w, p.id, x => [{ ...x, text: x.text || r.heard || '', pending: { ...p, stuck: true } }])
+    else { patchRow(w, p.id, x => rowsFromRead(x, r)); if (p.voice) void dropVoice(p.id) }
+  }, (e: unknown) => {
+    const kind = e instanceof ReadFoodError ? e.kind : 'failed'
+    // Offline isn't a failure: it stays "Calculating", and tries again next time (or the queue does, once logged)
+    if (kind === 'offline') return
+    patchRow(w, p.id, x => [{ ...x, pending: { ...p, stuck: true, ...(kind === 'too-long' ? {} : { failed: true }) } }])
+  }).finally(() => window.setTimeout(() => { if (running.get(p.id) === job) running.delete(p.id) }, 0))
+}
+
+/** Rows that are still being read, as he logs: the queue takes the reads that are under way. */
+export function handOver(rows: MealItem[]) {
+  for (const r of rows) {
+    const job = r.pending && !r.pending.stuck ? running.get(r.pending.id) : undefined
+    if (job) handOff(r.pending!.id, job)
+  }
+}
