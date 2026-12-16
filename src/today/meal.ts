@@ -7,6 +7,9 @@
     plan part = the plan's calories − crossed-out lines (never below 0),
                 or 0 when none of the plan was eaten ("Something else", or every line crossed out)
 
+  A crossed-out line is never his to fix: if its read gives up, it counts as its share
+  of the meal (the plan's calories ÷ its number of lines, with "~") until the real number arrives.
+
   A row with no number yet counts as nothing, and says so ("Calculating calories"
   or "Needs calories"). Every row is whole calories, so the rows add up to the total.
   No React and no network here.
@@ -132,20 +135,33 @@ export function counted(v: Pick<MealView, 'rows' | 'planOff'>): { eaten: MealIte
   }
 }
 
-const state = (r: MealItem): 'known' | 'calculating' | 'needs' =>
-  r.kcal !== undefined ? 'known' : r.pending && !r.pending.stuck ? 'calculating' : 'needs'
+/** known: has its number. calculating: being read, or about to be. share: a plan line whose read gave up.
+    needs: his food that couldn't be read. Only his food ever needs calories. */
+export type RowState = 'known' | 'calculating' | 'share' | 'needs'
+const state = (r: MealItem): RowState =>
+  r.kcal !== undefined ? 'known'
+  : r.pending?.stuck ? (r.plan ? 'share' : 'needs')
+  : r.pending || r.plan ? 'calculating'   // a crossed-out line's read starts as it's logged or saved
+  : 'needs'
+
+/** A plan line's share of the meal: the plan's calories over its number of lines, whole calories. */
+export const lineShare = (v: Pick<MealView, 'rows' | 'planKcal'>) => {
+  const n = v.rows.filter(r => r.plan).length
+  return n ? Math.round(v.planKcal / n) : 0
+}
 
 export function mealTotal(v: MealView): Total {
   const { struck, added } = counted(v)
   const planned = v.planOff ? [] : v.rows.filter(r => r.plan)
   const noPlan = v.planOff || (planned.length > 0 && planned.every(r => r.struck))
-  const minus = struck.reduce((s, r) => s + (r.kcal ?? 0), 0)
+  const share = lineShare(v)
+  const minus = struck.reduce((s, r) => s + (r.kcal ?? (state(r) === 'share' ? share : 0)), 0)
   const plus = added.reduce((s, r) => s + (r.kcal ?? 0), 0)
   const planPart = noPlan ? 0 : Math.max(0, Math.round(v.planKcal) - minus)
   const used = [...struck, ...added]
   return {
     kcal: planPart + plus,
-    approx: used.some(r => r.kcal !== undefined && !r.own),
+    approx: used.some(r => (r.kcal !== undefined && !r.own) || state(r) === 'share'),
     calculating: used.filter(r => state(r) === 'calculating').length,
     needs: used.filter(r => state(r) === 'needs').length,
     empty: v.planOff && added.length === 0,
@@ -166,6 +182,16 @@ export function eatenLine(t: Total): { text: string; tone?: 'busy' | 'needs' } {
 /** What he actually ate, short: the first two things, without brackets. */
 export function eatenDish(v: MealView): string {
   return inPlace(v.rows, v.planOff).filter(r => !r.plan || !r.struck).map(rowName).map(n => n.replace(/\s*\([^)]*\)/g, '').trim()).filter(Boolean).slice(0, 2).join(', ')
+}
+
+/** A row's second line: his offline food waits for the internet, his food that couldn't be read
+    needs calories, and otherwise the amount (plan lines only, for now). */
+export function rowNote(r: MealItem, online: boolean): { text: string; tone?: 'needs' | 'wait' } | null {
+  const s = state(r)
+  if (!r.plan && s === 'needs') return { text: 'Needs calories', tone: 'needs' }
+  if (r.pending && !r.pending.stuck && !online) return { text: 'Waiting for internet', tone: 'wait' }
+  const amount = rowAmount(r)
+  return amount ? { text: amount } : null
 }
 
 /* ---------- The reader's answer ---------- */
@@ -189,11 +215,14 @@ export function rowsFromRead(r: MealItem, read: Read): MealItem[] {
 /* ---------- Plan lines' kept calories ---------- */
 
 /** Starts reading a plan line's calories, unless they're known or on their way. */
-export function askItemKcal(j: Journal, text: string, now = Date.now()): Journal {
+export function askItemKcal(j: Journal, text: string, now = Date.now(), later = false): Journal {
   const key = itemKey(text)
   if (j.itemKcal?.[key]) return j
-  return { ...j, itemKcal: { ...j.itemKcal, [key]: { pending: { id: newId(), since: now } } } }
+  return { ...j, itemKcal: { ...j.itemKcal, [key]: { pending: { id: newId(), since: now, ...(later ? { after: now + LINE_DELAY } : {}) } } } }
 }
+
+/** A changed line's own read waits this long behind his version's, so the two don't hit the reader's limit together. */
+export const LINE_DELAY = 4000
 
 /** Crossed-out lines take their number (or the read under way) from the kept list, starting one if needed. */
 export function linkStruck(j: Journal, v: Pick<MealView, 'rows' | 'planOff'>): { j: Journal; rows: MealItem[] } {
@@ -201,7 +230,7 @@ export function linkStruck(j: Journal, v: Pick<MealView, 'rows' | 'planOff'>): {
   let next = j
   const rows = v.rows.map(r => {
     if (!need.has(r.id)) return r
-    next = askItemKcal(next, r.text)
+    next = askItemKcal(next, r.text, Date.now(), v.rows.some(x => x.for === r.id))
     return withKept([r], next.itemKcal)[0]
   })
   return { j: next, rows }

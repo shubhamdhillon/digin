@@ -15,8 +15,8 @@ import {
 } from '../today/sheets'
 import { Sheet, SheetButton, SheetHead } from '../today/Sheet'
 import { MealSheet, type MealActions } from '../today/MealSheet'
-import { askItemKcal, itemKey, linkStruck, plannedRows } from '../today/meal'
-import { getDraft, handOver, putDraft } from '../today/drafts'
+import { askItemKcal, linkStruck, mealTotal, plannedRows, withKept } from '../today/meal'
+import { getDraft, handOver, putDraft, resumeReads } from '../today/drafts'
 import { patchPending } from '../today/useFoodQueue'
 import { catOf, foodName, SIZES } from '../today/food'
 import { useFoodQueue } from '../today/useFoodQueue'
@@ -171,6 +171,8 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     setToast({ id: Date.now(), text: `${r.name ?? 'Food'} · about ${Math.round(r.kcal / 10) * 10} cal`, icon: catOf(r.cat).icon, color: catOf(r.cat).color })
   }, [])
   useFoodQueue(jRef, store, onRead)
+  // Food added to a meal not logged yet, still being read when the app closed, carries on
+  useEffect(() => { resumeReads(who) }, [who])
 
   const light = useCallback((id: string) => {
     setJustLit(s => new Set(s).add(id))
@@ -200,7 +202,10 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     if (!m) return
     const draft = getDraft(who, key, id)
     handOver(v.rows ?? [])
-    change(key, null, { text: plain ? `${mealName(key, id)} marked as eaten` : `${mealName(key, id)} logged`, ...mealIcon(key, id) }, j0 => {
+    // He never waits for the reader: rows still being read are logged as they are, and fill in by themselves
+    const reading = mealTotal({ rows: withKept(v.rows ?? [], jRef.current.itemKcal), planOff: v.planOff, planKcal: m.kcal }).calculating > 0
+    const text = reading ? 'Logged. Calculating calories.' : plain ? `${mealName(key, id)} marked as eaten` : `${mealName(key, id)} logged`
+    change(key, null, { text, ...mealIcon(key, id) }, j0 => {
       const linked = linkStruck(j0, { rows: v.rows ?? [], planOff: v.planOff })
       const meal: MealLog = { status: 'done', at: logAt(key, id), planKcal: m.kcal, rows: linked.rows, ...(v.planOff ? { planOff: true as const } : {}) }
       return withDay(linked.j, key, d => ({ ...d, meals: { ...d.meals, [id]: meal } }))
@@ -244,8 +249,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     skip: () => { mealSkip(key, id); close() },
     save: v => saveMeal(key, id, v),
     undo: () => { mealClear(key, id, { text: `${mealName(key, id)} log removed`, ...mealIcon(key, id) }); close() },
-    askKcal: text => commit(askItemKcal(jRef.current, text)),
-    keepKcal: (text, kcal) => commit({ ...jRef.current, itemKcal: { ...jRef.current.itemKcal, [itemKey(text)]: { kcal } } }),
+    askKcal: (text, later) => commit(askItemKcal(jRef.current, text, Date.now(), later)),
     retry: retryById,
   })
   /* Extras the reader couldn't finish */

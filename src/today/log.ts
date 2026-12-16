@@ -12,7 +12,8 @@ export type MealStatus = 'done' | 'swap' | 'skip'
     by: the device that saved it. A recording only exists on that device, so only it can read one.
     tries: failed attempts so far (see useFoodQueue). stuck + failed: the reader kept failing, so it asks
     him to retry or enter the calories; stuck alone: the reader couldn't make out what he said. */
-export interface Pending { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string; tries?: number; failed?: boolean }
+/** after: don't start reading before this time (a plan line's read waits a few seconds behind his version's) */
+export interface Pending { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string; tries?: number; failed?: boolean; after?: number }
 /** What he typed or said, and how it was read. Only on food the reader estimated. */
 export interface FoodNote {
   name?: string; text?: string; items?: { name: string; kcal: number }[]

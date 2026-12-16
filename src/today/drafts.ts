@@ -9,10 +9,11 @@
   is handed to the queue (useFoodQueue), which finishes it there.
 
   Food he adds to a draft is read here, so the number is ready whether the sheet
-  is open or not. Offline it waits, and tries again the next time the sheet opens.
+  is open or not, with the same retries as the queue (retry.ts). Offline it waits for the internet.
 */
 import { useSyncExternalStore } from 'react'
-import { handOff, loadVoice, dropVoice, readFood, ReadFoodError, type FoodInput, type FoodRead } from '../lib/readFood'
+import { handOff, loadVoice, dropVoice, readFood, usableRead, type FoodInput, type FoodRead } from '../lib/readFood'
+import { readWithRetries, RETRY_WAITS } from './retry'
 import { addDays, dateOf, todayKey, type MealItem } from './log'
 import { rowsFromRead } from './meal'
 
@@ -95,7 +96,8 @@ export function useDraft(w: string, day: string, meal: string): Draft | undefine
 
 /* ---------- Reading food added to a draft ---------- */
 
-const running = new Map<string, Promise<FoodRead>>()
+interface Job { attempt?: Promise<FoodRead>; live: boolean; stop: boolean }
+const running = new Map<string, Job>()
 
 /** Changes one row of a draft, wherever it is now. Gone (logged, removed, changed again): nothing happens. */
 function patchRow(w: string, pendingId: string, fn: (r: MealItem) => MealItem[]) {
@@ -108,30 +110,59 @@ function patchRow(w: string, pendingId: string, fn: (r: MealItem) => MealItem[])
   }
 }
 
-/** Reads one added row. The answer lands in the draft, even if the sheet has closed. */
+const sleep = (ms: number) => new Promise<void>(res => window.setTimeout(res, ms))
+const online = () => new Promise<void>(res => {
+  if (navigator.onLine) { window.setTimeout(res, RETRY_WAITS[0]); return }   // said offline but isn't: look again shortly
+  window.addEventListener('online', () => res(), { once: true })
+})
+
+/** Reads one added row, trying again by the same rule as the queue (retry.ts).
+    The answer lands in the draft, even if the sheet has closed. */
 export function readRow(w: string, row: MealItem, input?: FoodInput) {
   const p = row.pending
   if (!p || p.stuck || running.has(p.id)) return
-  const job = (input ? Promise.resolve(input)
-    : p.voice ? loadVoice(p.id).then(a => { if (!a) throw new ReadFoodError('too-long'); return { audio: a } as FoodInput })
-    : row.text.trim() ? Promise.resolve({ text: row.text.trim() }) : Promise.reject(new ReadFoodError('too-long')))
-    .then(i => readFood(i))
+  const job: Job = { live: false, stop: false }
   running.set(p.id, job)
-  job.then(r => {
-    if (r.notFood) patchRow(w, p.id, x => [{ ...x, text: x.text || r.heard || '', pending: { ...p, stuck: true } }])
-    else { patchRow(w, p.id, x => rowsFromRead(x, r)); if (p.voice) void dropVoice(p.id) }
-  }, (e: unknown) => {
-    const kind = e instanceof ReadFoodError ? e.kind : 'failed'
-    // Offline isn't a failure: it stays "Calculating", and tries again next time (or the queue does, once logged)
-    if (kind === 'offline') return
-    patchRow(w, p.id, x => [{ ...x, pending: { ...p, stuck: true, ...(kind === 'too-long' ? {} : { failed: true }) } }])
-  }).finally(() => window.setTimeout(() => { if (running.get(p.id) === job) running.delete(p.id) }, 0))
+  let first = input
+  const read = () => {
+    const i = first; first = undefined
+    return (i ? Promise.resolve(i)
+      : p.voice ? loadVoice(p.id).then(a => { if (!a) throw new Error('gone'); return { audio: a } as FoodInput })
+      : row.text.trim() ? Promise.resolve({ text: row.text.trim() }) : Promise.reject(new Error('gone')))
+      .then(x => readFood(x))
+  }
+  void readWithRetries({
+    read, sleep, online,
+    onAttempt: a => { job.attempt = a; job.live = true; a.then(() => { job.live = false }, () => { job.live = false }) },
+    onTry: tries => patchRow(w, p.id, x => [{ ...x, pending: { ...x.pending!, tries } }]),
+    stopped: () => job.stop,
+  }, p.tries ?? 0, p.since).then(out => {
+    if ('handedOver' in out) return
+    if ('ok' in out) {
+      const r = usableRead(out.ok)
+      // Nothing in the answer at all: it couldn't be read, so he gives the number
+      if (!r) patchRow(w, p.id, x => [{ ...x, text: x.text || out.ok.heard || '', pending: { ...x.pending!, stuck: true } }])
+      else { patchRow(w, p.id, x => rowsFromRead(x, r)); if (p.voice) void dropVoice(p.id) }
+    } else {
+      patchRow(w, p.id, x => [{ ...x, pending: { ...x.pending!, stuck: true, tries: out.tries, ...(out.failed ? { failed: true } : {}) } }])
+    }
+  }).finally(() => { if (running.get(p.id) === job) running.delete(p.id) })
 }
 
-/** Rows that are still being read, as he logs: the queue takes the reads that are under way. */
+/** Reads left unfinished when the app closed carry on when it opens. */
+export function resumeReads(w: string) {
+  load(w)
+  for (const d of Object.values(all)) for (const r of d.rows ?? []) if (r.pending && !r.pending.stuck) readRow(w, r)
+}
+
+/** He logged: the queue takes over the reads still under way, starting with the try in progress. */
 export function handOver(rows: MealItem[]) {
   for (const r of rows) {
     const job = r.pending && !r.pending.stuck ? running.get(r.pending.id) : undefined
-    if (job) handOff(r.pending!.id, job)
+    if (!job) continue
+    job.stop = true
+    // Only a try still under way: one that already failed has been counted, and the queue goes on from there
+    if (job.attempt && job.live) handOff(r.pending!.id, job.attempt)
+    running.delete(r.pending!.id)
   }
 }

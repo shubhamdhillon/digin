@@ -1,25 +1,23 @@
 /*
   Finishes food that was saved before its calories were known: the check was
-  slow, the phone was offline, or the reader was busy. It tries again by itself,
-  at most three times (after 5 seconds, 30 seconds and 2 minutes). If those fail too,
-  the item shows "Needs calories": he can retry or enter the number himself.
+  slow, the phone was offline, or the reader was busy. It tries again by the
+  rule in retry.ts (5 seconds, 30 seconds, 2 minutes; offline waits for the internet).
+  If those fail too, the item shows "Needs calories": he can retry or enter the number himself.
   Food it can't finish has no number: it counts as nothing until he gives one.
   Waiting food can be an extra, a row of a meal, an old "had something else" meal,
-  or a plan line he crossed out (kept once in itemKcal, and on the meal's row, under the same id). A refused request (400 or 402) is never tried again by itself.
-  Being offline doesn't use up a try: it waits until the phone is back online.
+  or a plan line he crossed out (kept once in itemKcal, and on the meal's row, under the same id).
+  A plan line is never his to fix: while its read has given up, the meal counts it as
+  its share of the plan (meal.ts), and every time the app opens its read starts over, quietly.
 */
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
-import { dropVoice, loadVoice, readFood, ReadFoodError, takeInflight, type FoodRead } from '../lib/readFood'
+import { dropVoice, hasInflight, loadVoice, readFood, takeInflight, usableRead, type FoodRead } from '../lib/readFood'
+import { afterFailure, kindOf, RETRY_WAITS } from './retry'
 import type { DayLog, Extra, FoodNote, ItemKcal, Journal, MealItem, MealLog } from './log'
 import { deviceId } from './merge'
 import { rowsFromRead } from './meal'
 
 type Note = FoodNote & { kcal?: number }
-interface Waiting { id: string; text?: string; voice: boolean; since: number; tries: number; plan?: boolean }
-
-/** The wait before each automatic retry. Its length is the number of retries after the first try. */
-export const RETRY_WAITS = [5_000, 30_000, 120_000]
-const GIVE_UP = 36 * 3600_000   // offline this long: ask him to fix it anyway
+interface Waiting { id: string; text?: string; voice: boolean; since: number; tries: number; after?: number; plan?: boolean }
 
 function waiting(j: Journal): Waiting[] {
   const out: Waiting[] = []
@@ -29,7 +27,7 @@ function waiting(j: Journal): Waiting[] {
     if (n.pending) seen.add(n.pending.id)
     // A recording saved on another device isn't here to read: that device finishes it
     const elsewhere = n.pending?.voice && n.pending.by && n.pending.by !== deviceId()
-    if (n.pending && !n.pending.stuck && !elsewhere) out.push({ id: n.pending.id, text: n.text, voice: !!n.pending.voice, since: n.pending.since, tries: n.pending.tries ?? 0, ...(plan ? { plan } : {}) })
+    if (n.pending && !n.pending.stuck && !elsewhere) out.push({ id: n.pending.id, text: n.text, voice: !!n.pending.voice, since: n.pending.since, tries: n.pending.tries ?? 0, ...(n.pending.after ? { after: n.pending.after } : {}), ...(plan ? { plan } : {}) })
   }
   // Plan lines first: a crossed-out line's row shares its read, and needs no toast
   for (const [key, k] of Object.entries(j.itemKcal ?? {})) add({ ...k, text: key }, true)
@@ -71,7 +69,7 @@ export function patchPending(j: Journal, id: string, fn: <T extends Note>(n: T) 
 const noKcal = <T extends Note>(n: T): T => { const next = { ...n }; delete next.kcal; return next }
 
 export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journal) => void, onRead: (r: FoodRead) => void): void {
-  const slots = useRef(new Map<string, { tries: number; next: number; busy: boolean }>())
+  const slots = useRef(new Map<string, { tries: number; next: number; after: number; busy: boolean }>())
   const apply = useCallback((id: string, fn: <T extends Note>(n: T) => T, rows?: (r: MealItem) => MealItem[]) => {
     const next = patchPending(jRef.current, id, fn, rows)
     if (next) save(next)
@@ -83,18 +81,23 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
 
   const run = useCallback(() => {
     for (const w of waiting(jRef.current)) {
-      // A failed try already counted (by the sheet, or before a reload) waits its turn
-      const slot = slots.current.get(w.id) ?? { tries: w.tries, next: w.tries ? Date.now() + RETRY_WAITS[Math.min(w.tries, RETRY_WAITS.length) - 1] : 0, busy: false }
+      // A failed try already counted (by the sheet, or before a reload) waits its turn; a read asked to wait (after) too
+      const slot = slots.current.get(w.id) ?? {
+        tries: w.tries, after: w.after ?? 0, busy: false,
+        next: Math.max(w.after ?? 0, w.tries ? Date.now() + RETRY_WAITS[Math.min(w.tries, RETRY_WAITS.length) - 1] : 0),
+      }
       slots.current.set(w.id, slot)
-      if (slot.busy || Date.now() < slot.next) continue
+      // A try the sheet already started (he logged while it was reading) is taken straight away
+      if (slot.busy || (Date.now() < slot.next && !hasInflight(w.id))) continue
       slot.busy = true
       const job: Promise<FoodRead> = takeInflight(w.id)
         ?? (w.voice
           ? loadVoice(w.id).then(a => { if (!a) throw new Error('gone'); return readFood({ audio: a }) })
           : w.text?.trim() ? readFood({ text: w.text.trim() }) : Promise.reject(new Error('gone')))
-      job.then(r => {
-        if (r.notFood) {
-          apply(w.id, n => ({ ...noKcal(n), text: n.text || r.heard, pending: { ...n.pending!, stuck: true } }))
+      job.then(raw => {
+        const r = usableRead(raw)
+        if (!r) {
+          apply(w.id, n => ({ ...noKcal(n), text: n.text || raw.heard, pending: { ...n.pending!, stuck: true } }))
         } else {
           const found = apply(w.id, n => {
             // A plan line's kept number: just the number
@@ -108,26 +111,32 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
         if (w.voice) void dropVoice(w.id)
         slots.current.delete(w.id)
       }).catch((e: unknown) => {
-        const kind = e instanceof ReadFoodError ? e.kind : undefined
-        // Nothing left to read, or too long to read: he says it again (or enters the calories)
-        if ((e instanceof Error && e.message === 'gone') || kind === 'too-long') {
-          stuck(w.id, false); if (w.voice) void dropVoice(w.id); slots.current.delete(w.id); return
+        const step = afterFailure(kindOf(e), slot.tries, Date.now() - w.since)
+        if (step.do === 'stop') {
+          // Nothing left to read: he says it again. Out of tries: Retry. The recording is kept for Retry.
+          stuck(w.id, step.failed, step.tries || undefined)
+          if (!step.failed && w.voice) void dropVoice(w.id)
+          slots.current.delete(w.id); return
         }
-        // Offline isn't a real try: wait for the phone to come back (or give up after a day and a half)
-        if (kind === 'offline' && Date.now() - w.since < GIVE_UP) {
-          slot.next = Date.now() + RETRY_WAITS[0]; slot.busy = false; return
-        }
-        slot.tries++
-        // Refused, out of tries or offline too long: show Retry / enter calories. The recording is kept for Retry.
-        if (kind === 'rejected' || kind === 'offline' || slot.tries > RETRY_WAITS.length) {
-          stuck(w.id, true, slot.tries); slots.current.delete(w.id); return
-        }
+        // Offline isn't a real try: look again shortly (and at once when the phone is back)
+        if (step.do === 'online') { slot.next = Date.now() + RETRY_WAITS[0]; slot.busy = false; return }
+        slot.tries = step.tries
         apply(w.id, n => ({ ...n, pending: { ...n.pending!, tries: slot.tries } }))   // counted, so a reload doesn't start over
-        slot.next = Date.now() + RETRY_WAITS[slot.tries - 1]
+        slot.next = Date.now() + step.wait
         slot.busy = false
       })
     }
   }, [apply, jRef, stuck])
+
+  // Plan lines whose read gave up start over every time the app opens, with no limit, quietly
+  useEffect(() => {
+    let j = jRef.current
+    for (const k of Object.values(j.itemKcal ?? {})) {
+      if (!k.pending?.stuck) continue
+      j = patchPending(j, k.pending.id, n => ({ ...n, pending: { id: n.pending!.id, since: Date.now() } })) ?? j
+    }
+    if (j !== jRef.current) save(j)
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps -- once, when the app opens
 
   // Runs on every change to the journal (cheap when nothing is waiting), on a timer, and when the phone is back
   const ids = waiting(jRef.current).map(w => w.id).join(',')
@@ -135,7 +144,7 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
     if (!ids) return
     run()
     const t = window.setInterval(run, 3000)
-    const wake = () => { for (const s of slots.current.values()) s.next = 0; run() }
+    const wake = () => { for (const s of slots.current.values()) s.next = s.after; run() }
     const vis = () => { if (document.visibilityState === 'visible') wake() }
     window.addEventListener('online', wake)
     document.addEventListener('visibilitychange', vis)

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
+import { patchPending } from './useFoodQueue'
 import {
-  changed, editLine, eatenDish, eatenLine, inPlace, linkStruck, mealTotal, needsLine, plannedRows, putBack, readMeal, rowsFromRead, splitItem,
+  LINE_DELAY, lineShare, rowNote, changed, editLine, eatenDish, eatenLine, inPlace, linkStruck, mealTotal, needsLine, plannedRows, putBack, readMeal, rowsFromRead, splitItem,
   withKept, type MealView,
 } from './meal'
 import type { Journal, MealItem, MealLog } from './log'
@@ -180,6 +181,77 @@ describe('a plan line he changed', () => {
   test('under Something else his version stays on the list', () => {
     const { view, version } = edited()
     expect(inPlace(view.rows, true).map(r => r.id)).toEqual([version.id])
+  })
+})
+
+describe('logged before the numbers arrive', () => {
+  const DAY = '2026-12-16'
+  const egg = '4 egg whites bhurji (1 tsp oil + onion, tomato, spinach)'
+  const breakfast = { items: ['Toast (2 slices)', egg], kcal: 400 }
+  const read = (kcal: number) => ({ notFood: false, cat: 'home' as const, items: [{ name: 'Egg bhurji', kcal, protein: 0 }], kcal, protein: 0 })
+
+  /** He changes the egg line's words and logs straight away, before anything is read */
+  function loggedEarly() {
+    const { rows, version } = editLine(readMeal(breakfast).rows, 'p1', '3 egg whites bhurji', 1000)
+    const j0: Journal = { start: '2026-12-01', joined: '2026-12-01', days: {} }
+    const linked = linkStruck(j0, { rows, planOff: false })
+    const meal: MealLog = { status: 'done', at: 500, planKcal: 400, rows: linked.rows }
+    const j: Journal = { ...linked.j, days: { [DAY]: { meals: { m0: meal }, water: 0, extras: [], walks: [] } } }
+    const view = () => readMeal(breakfast, j.days[DAY].meals.m0)
+    return { j, version: version!, view }
+  }
+
+  test('an edited plan line logged before its number arrives: logged as shown, still calculating', () => {
+    const { j, version } = loggedEarly()
+    const v = readMeal(breakfast, j.days[DAY].meals.m0)
+    expect(inPlace(v.rows, false).map(r => r.id)).toEqual(['p0', version.id])   // the old line stays hidden
+    const t = mealTotal(v)
+    expect(t).toMatchObject({ kcal: 400, calculating: 2, needs: 0 })
+    expect(eatenLine(t).text).toBe('Calculating calories')
+    // The plan line's read waits behind his version's
+    const line = Object.values(j.itemKcal!)[0]
+    expect(line.pending!.after! - Date.now()).toBeGreaterThan(LINE_DELAY - 1000)
+  })
+
+  test('the numbers arrive and the total and tile update by themselves', () => {
+    const { j, version } = loggedEarly()
+    const lineId = Object.values(j.itemKcal!)[0].pending!.id
+    const j1 = patchPending(j, version.pending!.id, n => n, r => rowsFromRead(r, read(150)))!
+    const j2 = patchPending(j1, lineId, n => { const k = { ...n, kcal: 230 }; delete k.pending; return k })!
+    const t = mealTotal(readMeal(breakfast, j2.days[DAY].meals.m0))
+    expect(t).toMatchObject({ kcal: 400 - 230 + 150, approx: true, calculating: 0, needs: 0 })
+    expect(eatenLine(t).text).toBe('~320 cal')
+    expect(Object.values(j2.itemKcal!)[0].kcal).toBe(230)   // kept, never asked again
+  })
+
+  test('his version\'s read gives up: the tile says "Needs calories"', () => {
+    const { j, version } = loggedEarly()
+    const j1 = patchPending(j, version.pending!.id, n => ({ ...n, pending: { ...n.pending!, stuck: true, failed: true } }))!
+    const t = mealTotal(readMeal(breakfast, j1.days[DAY].meals.m0))
+    expect(eatenLine(t)).toEqual({ text: 'Needs calories', tone: 'needs' })
+    const row = j1.days[DAY].meals.m0.rows!.find(r => r.id === version.id)!
+    expect(rowNote(row, true)).toEqual({ text: 'Needs calories', tone: 'needs' })
+  })
+
+  test('the plan line\'s own read gives up: it counts as its share, never asks him', () => {
+    const { j, version } = loggedEarly()
+    const lineId = Object.values(j.itemKcal!)[0].pending!.id
+    const j1 = patchPending(j, version.pending!.id, n => n, r => rowsFromRead(r, read(150)))!
+    const j2 = patchPending(j1, lineId, n => ({ ...n, pending: { ...n.pending!, stuck: true, failed: true } }))!
+    const v = readMeal(breakfast, j2.days[DAY].meals.m0)
+    expect(lineShare(v)).toBe(200)
+    expect(mealTotal(v)).toMatchObject({ kcal: 400 - 200 + 150, approx: true, needs: 0, calculating: 0 })
+    expect(inPlace(v.rows, false).map(r => r.id)).toEqual(['p0', version.id])   // still hidden
+    // The real number replaces the share when it arrives
+    const j3 = patchPending(j2, lineId, n => { const k = { ...n, kcal: 230 }; delete k.pending; return k })!
+    expect(mealTotal(readMeal(breakfast, j3.days[DAY].meals.m0)).kcal).toBe(400 - 230 + 150)
+  })
+
+  test('offline: the row waits for the internet, with no mark', () => {
+    const { version } = loggedEarly()
+    expect(rowNote(version, false)).toEqual({ text: 'Waiting for internet', tone: 'wait' })
+    expect(rowNote(version, true)).toBeNull()
+    expect(rowNote(plannedRows(lunch)[0], true)).toEqual({ text: '250–300 ml' })
   })
 })
 
