@@ -11,19 +11,19 @@ import { TodayView } from '../today/TodayView'
 import { Tour, type TourStep } from '../today/Tour'
 import { JourneyView } from '../today/JourneyView'
 import {
-  DaySheet, FoodSheet, MealSheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WorkoutSheet, type FoodEntry,
+  DaySheet, FixFoodSheet, FoodSheet, KcalSheet, MealSheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WorkoutSheet, type FoodEntry,
 } from '../today/sheets'
 import { Sheet, SheetButton, SheetHead } from '../today/Sheet'
 import { catOf, foodName, SIZES } from '../today/food'
 import { useFoodQueue } from '../today/useFoodQueue'
 import { useJournalSync } from '../today/useJournalSync'
-import { stampJournal } from '../today/merge'
+import { deviceId, stampJournal } from '../today/merge'
 import { InstallCard } from '../today/InstallCard'
 import { dropVoice, type FoodRead } from '../lib/readFood'
 import { fmtTime, MEAL_COLOR, shortName } from '../today/plan'
 import {
   addDays, dayLog, loadJournal, minutesNow, saveJournal, todayKey, withDay,
-  type DayLog, type Journal,
+  type DayLog, type FoodNote, type Journal,
 } from '../today/log'
 import { evalDay, lower, makeCtx, owedWorkout } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
@@ -40,6 +40,7 @@ type SheetState =
   | { kind: 'plus' }
   | { kind: 'night'; key: string; mealId?: string }
   | { kind: 'extra'; key: string; index: number }
+  | { kind: 'kcal'; key: string; index?: number; mealId?: string }
 
 interface ToastMsg { text: string; icon?: ArtName; color?: string; water?: number }
 interface Toast extends ToastMsg { undo?: () => void; id: number }
@@ -198,6 +199,29 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   const mealSwap = (key: string, id: string, f: FoodEntry) =>
     change(key, d => ({ ...d, meals: { ...d.meals, [id]: { status: 'swap', at: at(), ...f } } }),
       f.pending ? laterMsg() : { text: `${mealName(key, id)} logged`, icon: catOf(f.cat).icon, color: catOf(f.cat).color })
+  /* Food the reader couldn't finish: an extra (by index) or a meal he swapped (by meal id) */
+  type Spot = { key: string; index?: number; mealId?: string }
+  type Note = FoodNote & { kcal?: number }
+  const noteAt = (p: Spot): Note | undefined =>
+    p.mealId ? dayLog(jRef.current, p.key).meals[p.mealId] : dayLog(jRef.current, p.key).extras[p.index ?? -1]
+  const editNote = (p: Spot, fn: <T extends Note>(n: T) => T, msg?: ToastMsg) =>
+    change(p.key, d => p.mealId
+      ? (d.meals[p.mealId] ? { ...d, meals: { ...d.meals, [p.mealId]: fn(d.meals[p.mealId]) } } : d)
+      : { ...d, extras: d.extras.map((x, k) => (k === p.index ? fn(x) : x)) }, msg)
+  /** Retry needs his words, or the recording, which is only on the phone that recorded it */
+  const canRetry = (n: Note) => !!n.text?.trim() || (!!n.pending?.voice && (!n.pending.by || n.pending.by === deviceId()))
+  /** A fresh round of tries (see useFoodQueue). The rough count stays until the real one arrives. */
+  const retryFood = (p: Spot) => editNote(p, n => {
+    const was = n.pending!
+    return { ...n, pending: { id: was.id, since: Date.now(), ...(was.voice ? { voice: true } : {}), ...(was.by ? { by: was.by } : {}) } }
+  }, laterMsg())
+  const enterKcal = (p: Spot, kcal: number) => {
+    const n = noteAt(p)
+    if (n?.pending?.voice) void dropVoice(n.pending.id)
+    editNote(p, x => { const next = { ...x, kcal }; delete next.pending; return next },
+      { text: `${n ? foodName(n) : 'Food'} · ${kcal.toLocaleString('en-IN')} cal`, icon: 'fork-knife', color: '#A19FAB' })
+  }
+
   const dismiss = (key: string, id: string) => change(key, d => ({ ...d, dismissed: [...(d.dismissed ?? []), id] }))
 
   /* Workout */
@@ -305,12 +329,29 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   function renderSheet() {
     if (!sheet) return null
     switch (sheet.kind) {
-      case 'meal':
+      case 'meal': {
+        const l = dayLog(j, sheet.key).meals[sheet.id]
+        if (l?.status === 'swap' && l.pending?.stuck) {
+          const c = catOf(l.cat ?? 'other'), p = { key: sheet.key, mealId: sheet.id }
+          return <FixFoodSheet icon={<Art name={c.icon} color={c.color} size={40} />} label={mealName(sheet.key, sheet.id)} note={l} canRetry={canRetry(l)}
+            onClose={close}
+            onRetry={() => { retryFood(p); close() }}
+            onAgain={() => setSheet({ kind: 'food', key: sheet.key, mode: 'swap', mealId: sheet.id, start: l.text })}
+            onKcal={() => setSheet({ kind: 'kcal', ...p })}
+            onRemove={() => { if (l.pending?.voice) void dropVoice(l.pending.id); mealClear(sheet.key, sheet.id); close() }} />
+        }
         return <MealSheet ctx={ctx} dayKey={sheet.key} mealId={sheet.id} onClose={close}
           onAte={() => { mealDone(sheet.key, sheet.id); close() }}
           onUnmark={() => { mealClear(sheet.key, sheet.id); close() }}
           onElse={() => setSheet({ kind: 'food', key: sheet.key, mode: 'swap', mealId: sheet.id })}
           onSkip={() => { mealSkip(sheet.key, sheet.id); close() }} />
+      }
+      case 'kcal': {
+        const n = noteAt(sheet)
+        if (!n) return null
+        return <KcalSheet name={sheet.mealId ? lower(mealName(sheet.key, sheet.mealId)) : foodName(n).toLowerCase()}
+          onClose={close} onSave={kcal => { enterKcal(sheet, kcal); close() }} />
+      }
       case 'food':
         return <FoodSheet ctx={ctx} mode={sheet.mode} start={sheet.start}
           title={sheet.mode === 'swap' && sheet.mealId ? `What did you have for ${lower(mealName(sheet.key, sheet.mealId))}?` : undefined}
@@ -374,18 +415,18 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
           change(sheet.key, d => ({ ...d, extras: d.extras.filter((_, k) => k !== sheet.index) }), { text: `${x.name ?? 'Extra'} removed`, icon: c.icon, color: c.color })
           if (x.pending?.voice) void dropVoice(x.pending.id)
         }
-        // Nobody could read it: one tap to say it again, with his words still there
+        // The reader couldn't finish it: retry, say it again, or enter the calories
         if (x.pending?.stuck) {
-          return (
-            <Sheet onClose={close} label={name}>
-              <SheetHead icon={<Art name={c.icon} color={c.color} size={40} />} title="Couldn't make this out" line={x.text ? `You wrote “${x.text}”.` : 'The recording wasn’t clear.'} />
-              <SheetButton kind="main" onClick={() => {
-                commit(withDay(jRef.current, sheet.key, d => ({ ...d, extras: d.extras.filter((_, k) => k !== sheet.index) })))
-                setSheet({ kind: 'food', key: sheet.key, mode: 'extra', start: x.text })
-              }}>Tell us again</SheetButton>
-              <SheetButton kind="quiet" onClick={() => { remove(); close() }}>Remove it</SheetButton>
-            </Sheet>
-          )
+          const p = { key: sheet.key, index: sheet.index }
+          return <FixFoodSheet icon={<Art name={c.icon} color={c.color} size={40} />} label={name} note={x} canRetry={canRetry(x)}
+            onClose={close}
+            onRetry={() => { retryFood(p); close() }}
+            onAgain={() => {
+              commit(withDay(jRef.current, sheet.key, d => ({ ...d, extras: d.extras.filter((_, k) => k !== sheet.index) })))
+              setSheet({ kind: 'food', key: sheet.key, mode: 'extra', start: x.text })
+            }}
+            onKcal={() => setSheet({ kind: 'kcal', ...p })}
+            onRemove={() => { remove(); close() }} />
         }
         return (
           <Sheet onClose={close} label={name}>

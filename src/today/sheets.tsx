@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sheet, SheetButton, SheetHead } from './Sheet'
 import { Art, WaterDrop } from './Art'
 import { DaySquare } from './Week'
-import { PICKS, SIZES, catOf, foodName, kcalOf } from './food'
+import { PICKS, SIZES, UNKNOWN_KCAL, catOf, foodName, kcalOf } from './food'
 import { canRecord, handOff, readFood, ReadFoodError, saveVoice, startRecording, type FoodInput, type FoodRead, type Recording } from '../lib/readFood'
 import { fmtTime, MEAL_COLOR, shortName } from './plan'
+import Stepper from '../components/inputs/Stepper'
 import { addDays, type FoodCat, type FoodNote, type Size } from './log'
 import {
   coachNote, dayLine, dayName, dayTitle, evalDay, evalWeek, fmtDate, lower, projectToday, relDay, wayBack,
@@ -335,7 +336,7 @@ export function FoodSheet({ ctx, mode, title, start, onClose, onPick }: {
   useEffect(() => { if (stage === 'listen' && secs >= MAX_TALK) void stopTalking() })   // a long ramble stops by itself
 
   /** Logging never dead-ends. His words are saved now and the calories follow by themselves (see useFoodQueue). */
-  async function saveForLater(input: FoodInput, running?: Promise<FoodRead>) {
+  async function saveForLater(input: FoodInput, running?: Promise<FoodRead>, err?: ReadFoodError) {
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
     const voice = 'audio' in input
     if (voice) {
@@ -344,7 +345,13 @@ export function FoodSheet({ ctx, mode, title, start, onClose, onPick }: {
     }
     if (!alive.current) return
     if (running) handOff(id, running)
-    onPick({ cat: 'other', kcal: 0, ...(voice ? {} : { text: input.text }), pending: { id, since: Date.now(), ...(voice ? { voice: true } : {}) } })
+    // A failed first try counts as attempt one; a refused one (400/402) is never retried, so it goes straight to the fix card
+    const tries = err && err.kind !== 'offline' ? 1 : 0
+    const refused = err?.kind === 'rejected'
+    onPick({
+      cat: 'other', kcal: refused ? UNKNOWN_KCAL : 0, ...(voice ? {} : { text: input.text }),
+      pending: { id, since: Date.now(), ...(voice ? { voice: true } : {}), ...(tries ? { tries } : {}), ...(refused ? { stuck: true, failed: true } : {}) },
+    })
   }
 
   async function check(input: FoodInput) {
@@ -370,7 +377,7 @@ export function FoodSheet({ ctx, mode, title, start, onClose, onPick }: {
     if ('e' in out) {
       const err = out.e instanceof ReadFoodError ? out.e : new ReadFoodError('failed')
       if (err.kind === 'too-long') { setNote('That was a long one. Say it in a few words.'); setStage('write'); return }
-      if (mode !== 'ask') { await saveForLater(input); return }
+      if (mode !== 'ask') { await saveForLater(input, undefined, err); return }
       // Trying again is the easy way out. The quick picks stay one tap away, and come up by themselves only when offline.
       setNote(err.kind === 'offline' ? "You're offline. Pick the closest one for now." : "Couldn't check that just now.")
       setRetry(err.kind !== 'offline'); setPicks(err.kind === 'offline'); setCanPick(true); setStage('write')
@@ -609,3 +616,37 @@ export function NightSheet({ ctx, dayKey, mealId, onClose, onAte, onElse, onSkip
   )
 }
 
+/* ---------- Food the reader couldn't finish ---------- */
+
+/** failed: the reader kept failing, so Retry is offered (when the words or recording are here).
+    Otherwise it couldn't make out the food, so he says it again. Either way he can enter the calories. */
+export function FixFoodSheet({ icon, label, note, canRetry, onClose, onRetry, onAgain, onKcal, onRemove }: {
+  icon: React.ReactNode; label: string; note: FoodNote; canRetry: boolean
+  onClose: () => void; onRetry: () => void; onAgain: () => void; onKcal: () => void; onRemove: () => void
+}) {
+  const failed = !!note.pending?.failed
+  const words = note.text?.trim() ? `You wrote “${note.text.trim()}”.`
+    : canRetry ? 'From your voice note.' : 'The voice note is on the phone you recorded it on.'
+  return (
+    <Sheet onClose={onClose} label={label}>
+      <SheetHead icon={icon} title={failed ? "Couldn't work out calories" : "Couldn't make this out"} line={words} />
+      {failed && canRetry && <SheetButton kind="main" onClick={onRetry}>Retry</SheetButton>}
+      {!failed && <SheetButton kind="main" onClick={onAgain}>Tell us again</SheetButton>}
+      <SheetButton kind={failed && !canRetry ? 'main' : 'second'} onClick={onKcal}>Enter calories myself</SheetButton>
+      <SheetButton kind="quiet" onClick={onRemove}>Remove it</SheetButton>
+    </Sheet>
+  )
+}
+
+/** He knows the number: the reader isn't needed. */
+export function KcalSheet({ name, onClose, onSave }: { name: string; onClose: () => void; onSave: (kcal: number) => void }) {
+  const [kcal, setKcal] = useState(UNKNOWN_KCAL)
+  return (
+    <Sheet onClose={onClose} label="Enter calories">
+      <SheetHead title="How many calories?" line={`For ${name}. Your best guess is fine.`} />
+      <div className="kcal-entry"><Stepper value={kcal} onChange={setKcal} step={50} min={0} max={3000} unit="cal" /></div>
+      <SheetButton kind="main" onClick={() => onSave(Math.max(0, Math.min(3000, kcal)))}>Save</SheetButton>
+      <SheetButton kind="quiet" onClick={onClose}>Cancel</SheetButton>
+    </Sheet>
+  )
+}

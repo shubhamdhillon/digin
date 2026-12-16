@@ -13,7 +13,9 @@ export interface FoodNote {
   name?: string; text?: string; items?: { name: string; kcal: number }[]
   /** Saved before the calories were worked out. The app finishes it by itself, then removes this. */
   /** by: the device that saved it. A recording only exists on that device, so only it can read one. */
-  pending?: { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string }
+  /** tries: failed attempts so far (see useFoodQueue). stuck + failed: the reader kept failing, so it asks
+      him to retry or enter the calories; stuck alone: the reader couldn't make out what he said. */
+  pending?: { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string; tries?: number; failed?: boolean }
 }
 /* t is when the entry was last changed (ms since 1970), id tells the same entry
    apart on two devices. Both are filled in when a change is saved (stampJournal). */

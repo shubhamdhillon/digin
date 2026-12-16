@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai'
+import { ApiError, GoogleGenAI, ThinkingLevel, Type } from '@google/genai'
 
 /*
   Reads what someone ate, typed or spoken, and estimates it item by item.
@@ -12,8 +12,8 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai'
    Flash is the backup when Lite is slow, busy or down. Each try has its own time limit,
    so one slow model can never hold the phone waiting. */
 const TRIES = [
-  { model: 'gemini-flash-lite-latest', level: ThinkingLevel.MINIMAL, ms: 7000 },
-  { model: 'gemini-flash-latest', level: ThinkingLevel.LOW, ms: 9000 },
+  { model: 'gemini-flash-lite-latest', level: ThinkingLevel.MINIMAL, ms: 15000 },
+  { model: 'gemini-flash-latest', level: ThinkingLevel.LOW, ms: 15000 },
 ]
 const MAX_AUDIO = 3 * 1024 * 1024
 const AUDIO = ['audio/wav', 'audio/mp3', 'audio/mpeg', 'audio/aac', 'audio/ogg', 'audio/flac', 'audio/webm', 'audio/mp4']
@@ -54,6 +54,12 @@ const schema = {
   },
   required: ['notFood'],
 }
+
+/* Gemini refuses deadlines under 10 seconds (400 INVALID_ARGUMENT), so every try gets at least 15.
+   A 400 (the request itself is wrong) or 402 (billing) won't change on the next model or the next
+   try, so it is passed straight back and the phone doesn't try again. */
+const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : Number(/"code":\s*(\d{3})/.exec(String(e))?.[1]) || undefined)
+const final = (code: number | undefined) => code === 400 || code === 402
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -124,6 +130,8 @@ export async function POST(request: Request): Promise<Response> {
     } catch (e) {
       const msg = String(e)
       console.error(`[read-food] ${t.model} failed ${Date.now() - began}ms: ${msg.slice(0, 200)}`)
+      const code = statusOf(e)
+      if (final(code)) return json({ error: 'rejected' }, code)
       if (msg.includes('429') || msg.toLowerCase().includes('quota')) busy = true
       // Whatever went wrong (slow, busy, down, not on this key), the next model gets a go
     }

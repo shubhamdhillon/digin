@@ -236,6 +236,7 @@
   .sheets { display: contents; }
   .sheets.is-closing .sheet { transform: translateY(110%) !important; transition: transform 200ms cubic-bezier(0.4, 0, 1, 1) !important; }
   .sheets.is-closing .sheet-scrim { opacity: 0 !important; transition: opacity 200ms !important; }
+  .kcal-entry { display: flex; justify-content: center; margin: var(--space-2) 0 var(--space-6); }
   .sheet__grab { width: 40px; height: 5px; border-radius: 3px; background: #3A3842; margin: 0 auto 16px; }
   .sheet__head { text-align: center; margin-bottom: 18px; }
   .sheet__icon { display: grid; place-items: center; margin-bottom: 12px; }
