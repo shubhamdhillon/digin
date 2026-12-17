@@ -1,24 +1,33 @@
 /* The seven-day strip and its squares. Used on Today, Journey and the week sheet. */
 import { Art, Check } from './Art'
-import type { DayEval } from './score'
+import { dayWords, markOf, type DayEval } from './score'
 import { FAINT, ICON, INK } from './palette'
 
 const LETTER = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+
+/** The mark for part of a day: a ~ wave, drawn in the text colour (the square sets it to --action) */
+function Wave({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path d="M2 9.2C3.6 6.4 5.6 6.2 8 8s4.4 1.6 6-1.2" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  )
+}
 
 export function DaySquare({ e, size = 'md', today = false }: { e: DayEval; size?: 'sm' | 'md' | 'lg'; today?: boolean }) {
   const px = { sm: 11, md: 17, lg: 24 }[size]
   let cls = 'sq'
   let inner: React.ReactNode = null
-  // Today shows its result as soon as everything is logged, not only after midnight
-  const state = e.state === 'open' && e.complete ? e.settled : e.state
-  switch (state) {
+  // Every mark is a fill with a mark. The Zzz on solid only for a rest day that went to plan;
+  // a rest day that went over gets the wave or the lightning like any day.
+  switch (markOf(e)) {
     case 'full':
       cls += ' sq--full'
       inner = e.rest ? <Art name="zzz" color={INK} size={px} plain /> : <Check size={px - 1} />
       break
     case 'part':
       cls += ' sq--part'
-      inner = e.rest ? <Art name="zzz" color={INK} size={px} plain /> : null
+      inner = <Wave size={px} />
       break
     case 'off':
       cls += ' sq--off'
@@ -43,10 +52,6 @@ export function DaySquare({ e, size = 'md', today = false }: { e: DayEval; size?
   return <i className={`${cls} sq--${size}`} aria-hidden="true">{inner}</i>
 }
 
-const STATE_WORD: Record<DayEval['state'], string> = {
-  full: 'a full day', part: 'part of a day', off: 'cost you', none: 'nothing logged', open: 'today', future: 'still ahead', before: 'before you started',
-}
-
 export function WeekStrip({ days, today, onDay }: { days: DayEval[]; today: string; onDay?: (key: string) => void }) {
   return (
     <div className="strip" role="list">
@@ -56,7 +61,7 @@ export function WeekStrip({ days, today, onDay }: { days: DayEval[]; today: stri
           <button
             key={e.key} role="listitem" className={`strip__day ${e.key === today ? 'is-today' : ''}`}
             disabled={!tappable} onClick={ev => { ev.stopPropagation(); if (tappable) onDay?.(e.key) }}
-            aria-label={`${new Date(`${e.key}T00:00`).toLocaleDateString('en-GB', { weekday: 'long' })}, ${STATE_WORD[e.state]}${e.rest ? ', rest day' : ''}`}
+            aria-label={`${new Date(`${e.key}T00:00`).toLocaleDateString('en-GB', { weekday: 'long' })}, ${dayWords(e)}${e.rest ? ', rest day' : ''}`}
           >
             <DaySquare e={e} today={e.key === today} />
             <span>{LETTER[i]}</span>

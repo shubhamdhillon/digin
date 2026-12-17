@@ -15,7 +15,7 @@ import { ownKcal } from './amount'
 import { lookup, remember } from './foods'
 import { rowsFromRead, SLOW_MS } from './meal'
 import { answer, kindOf } from './retry'
-import { evalDay, type Ctx } from './score'
+import { projectToday, type Ctx } from './score'
 
 /** What he asked about, with its number */
 export interface AskAnswer {
@@ -81,12 +81,8 @@ export function askNote(s: { online: boolean; now: number; since?: number; faile
 
 /** What eating this now would cost today, in the same words everywhere. */
 export function askVerdict(ctx: Ctx, kcal: number): { cost: number; line: string } {
-  const e = evalDay(ctx, ctx.today)
-  const remaining = e.plan.meals.filter(m => !e.log.meals[m.id]).reduce((s, m) => s + m.kcal, 0)
-  const projected = e.eaten + remaining
-  const before = Math.max(0, projected - ctx.coach.target)
-  const after = Math.max(0, projected + kcal - ctx.coach.target)
-  const cost = (after - before) / ctx.coach.unit
+  // The same rule as the day itself (score.ts): the plan line, its margin, and what's past it
+  const cost = projectToday(ctx, kcal).cost - projectToday(ctx).cost
   const line = cost < 0.1 ? 'That fits today.'
     : cost < 0.35 ? 'That would cost a little.'
     : cost < 0.65 ? 'That would cost about half a day.'

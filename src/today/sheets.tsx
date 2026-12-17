@@ -1,16 +1,16 @@
 /* Every sheet Today and Journey open. Copy follows the Today spec. */
 import { Sheet, SheetHead } from './Sheet'
-import { Chips, MainButton, QuietLink, SecondButton } from './kit'
+import { Chips, MainButton, NeedsLine, QuietLink, SecondButton } from './kit'
 import { Art, WaterDrop } from './Art'
 import { DaySquare } from './Week'
 import { catOf } from './food'
 import { extraLine, extraShort } from './extras'
-import { eatenLine, mealTotal, readMeal } from './meal'
+import { eatenLine, mealTotal, needsLine, readMeal } from './meal'
 import { fmtTime, MEAL_COLOR, shortName } from './plan'
 import { addDays } from './log'
 import {
-  coachNote, dayLine, dayName, dayTitle, evalDay, evalWeek, fmtDate, lower, projectToday, relDay, wayBack,
-  type Ctx, type DayEval,
+  coachNote, dayLine, dayName, dayTitle, evalDay, evalWeek, firstNeeds, fmtDate, lostOf, lower, projectToday, relDay, wayBack,
+  type Ctx, type DayEval, type NeedsSpot,
 } from './score'
 import { ICON } from './palette'
 
@@ -56,10 +56,15 @@ function rowsFor(ctx: Ctx, e: DayEval) {
   return rows
 }
 
-export function DaySheet({ ctx, dayKey, onClose, onWalk, onFill }: { ctx: Ctx; dayKey: string; onClose: () => void; onWalk: () => void; onFill: () => void }) {
+export function DaySheet({ ctx, dayKey, onClose, onWalk, onFill, onNeeds }: {
+  ctx: Ctx; dayKey: string; onClose: () => void; onWalk: () => void; onFill: () => void
+  /** Opens the food that needs calories */
+  onNeeds: (spot: NeedsSpot) => void
+}) {
   const e = evalDay(ctx, dayKey)
+  const needsAt = e.needs > 0 ? firstNeeds(e) : null
   const recent = dayKey === ctx.today || dayKey === addDays(ctx.today, -1)
-  const lostNow = e.state === 'open' ? Math.max(0, 1 - projectToday(ctx)) : e.lost
+  const lostNow = e.state === 'open' ? lostOf(projectToday(ctx).cost) : e.lost
   const back = recent && e.state !== 'none' && e.state !== 'future' ? wayBack(ctx, lostNow) : null
   const note = e.state === 'future' ? null : coachNote(ctx, e)
   const date = dayKey === ctx.today ? 'Today' : dayKey === addDays(ctx.today, -1) ? `Yesterday, ${fmtDate(dayKey)}` : `${dayName(dayKey)}, ${fmtDate(dayKey)}`
@@ -73,6 +78,7 @@ export function DaySheet({ ctx, dayKey, onClose, onWalk, onFill }: { ctx: Ctx; d
         </div>
       </div>
       <p className="ds-line">{dayLine(ctx, e)}</p>
+      {needsAt && <NeedsLine text={needsLine(e.needs)} onClick={() => onNeeds(needsAt)} />}
       {e.state !== 'none' && (
         <div className="ds-rows">
           {rowsFor(ctx, e).map((r, i) => (
