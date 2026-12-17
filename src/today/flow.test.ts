@@ -27,7 +27,7 @@ describe('plan lines read ahead', () => {
     expect(j.itemKcal!['3 whole eggs']).toMatchObject({ kcal: 210, from: 'reader' })
     expect(j.itemKcal!['3 whole eggs'].reader).toBeTruthy()
     // He crosses out the toast: the number is there at once, nothing new to read
-    const v = view(readMeal(breakfast).rows.map(r => (r.id === 'p1' ? { ...r, struck: 1 } : r)))
+    const v = view(readMeal(breakfast).rows.map(r => (r.id === 'p1' ? { ...r, struck: Date.now() } : r)))
     const linked = linkStruck(j, v)
     expect(linked.j).toBe(j)
     expect(linked.rows.find(r => r.id === 'p1')).toMatchObject({ kcal: 150 })
@@ -36,7 +36,7 @@ describe('plan lines read ahead', () => {
   })
 
   test('a line crossed out while its read-ahead is under way takes that answer', () => {
-    const v = view(readMeal(breakfast).rows.map(r => (r.id === 'p1' ? { ...r, struck: 1 } : r)))
+    const v = view(readMeal(breakfast).rows.map(r => (r.id === 'p1' ? { ...r, struck: Date.now() } : r)))
     const linked = linkStruck(empty(), v)   // starts its own read
     const j = { ...linked.j, days: { '2026-12-17': { meals: { m0: { status: 'done' as const, at: 500, planKcal: 500, rows: linked.rows } }, water: 0, extras: [], walks: [] } } }
     const done = keepAhead(j, 'Toast (2 slices)', 150)

@@ -7,14 +7,23 @@
 */
 @layer components {
   .mls-head {
-    display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--space-2);
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2);
     padding: 0 var(--space-1) var(--space-3);
   }
+  /* The meal's number, on the right of the name. Never wraps: the name shortens instead */
+  .mls-head__kcal {
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--text-muted); font-variant-numeric: tabular-nums;
+  }
+  .mls-head__kcal .mls-spin { width: 12px; height: 12px; margin: 0; }
+  .mls-head__kcal.is-in { animation: mls-fade 200ms var(--ease-press); }
+  @media (prefers-reduced-motion: reduce) { .mls-head__kcal.is-in { animation: none; } }
+  @keyframes mls-fade { from { opacity: 0; } }
   .mls-head__title {
     font-size: var(--size-16); font-weight: var(--weight-black); color: var(--text); line-height: 1.25;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .mls-head__line { grid-column: 2; font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--hint); margin-top: 1px; }
+  .mls-head__line { grid-column: 2 / 4; font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--hint); margin-top: 1px; }
   .sheet.is-typing .mls-head { padding-top: var(--space-1); }
 
   /* The list: rows straight on the sheet, a faint line between them */

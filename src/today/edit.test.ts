@@ -14,7 +14,7 @@ const empty = (): Journal => ({ start: '2026-12-01', joined: '2026-12-01', days:
 const breakfast = { items: ['3 whole eggs', 'Toast (2 slices)', 'Milk (250-300 ml)'], kcal: 465 }
 const view = (rows: MealItem[] = readMeal(breakfast).rows, planOff = false): MealView => ({ rows, planKcal: 465, planOff })
 const total = (v: MealView, j: Journal = empty()) => mealTotal({ ...v, rows: settle({ ...v, rows: withKept(v.rows, j.itemKcal) }) })
-const label = (v: MealView, j: Journal = empty()) => mainLabel(v, total(v, j))
+const label = (v: MealView) => mainLabel(v)
 
 describe('his own number, typed with the words', () => {
   test('"210 cal", "210 kcal", "210 calories" and "1 bar 210cal" are his number', () => {
@@ -93,7 +93,7 @@ describe('changing a row\'s words', () => {
   test('cleared words on a plan line: crossed out', () => {
     const c = changeWords(empty(), readMeal(breakfast).rows, 'p1', '  ')
     expect(c.rows.find(r => r.id === 'p1')?.struck).toBeDefined()
-    expect(c.line).toEqual({ text: 'Toast (2 slices)', later: false })
+    expect(c.line).toEqual({ text: 'Toast (2 slices)' })
     expect(c.gone).toBeUndefined()
   })
 
@@ -106,19 +106,11 @@ describe('changing a row\'s words', () => {
 })
 
 describe('the main button', () => {
-  test('nothing changed: "Ate this · 465 cal"', () => {
-    expect(label(view())).toBe('Ate this · 465 cal')
-  })
-
-  test('after changes, with "~" when an estimate is in it', () => {
-    const v = view([...readMeal(breakfast).rows, { id: 'a', text: 'Chai', kcal: 95 }])
-    expect(label(v)).toBe('Log with changes · ~560 cal')
-    expect(label(view([...readMeal(breakfast).rows, { id: 'a', text: 'Chai', kcal: 95, own: true }]))).toBe('Log with changes · 560 cal')
-  })
-
-  test('while a row is still being read: "so far"', () => {
-    const v = view([...readMeal(breakfast).rows, { id: 'a', text: 'Kheer', pending: { id: 'x', since: 0 } }])
-    expect(label(v)).toBe('Log with changes · 465 cal so far')
+  test('says only what it does: "Ate this", then "Log with changes", with no number', () => {
+    expect(label(view())).toBe('Ate this')
+    expect(label(view([...readMeal(breakfast).rows, { id: 'a', text: 'Chai', kcal: 95 }]))).toBe('Log with changes')
+    // Still being read: the same words, never a number "so far"
+    expect(label(view([...readMeal(breakfast).rows, { id: 'a', text: 'Kheer', pending: { id: 'x', since: 0 } }]))).toBe('Log with changes')
   })
 
   test('every line crossed out and nothing added: "Nothing to log"', () => {

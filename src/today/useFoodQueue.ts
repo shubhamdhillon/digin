@@ -16,13 +16,18 @@
   seconds apart and only while nothing else is being read, so crossing one out later is instant.
   These reads live only here, not in the journal. One failure, a refusal or being offline stops
   read-ahead until the app next opens.
+  The open meal's lines (first) go to the front: one after another with no gap, even after read-ahead
+  has stopped (but not offline), each tried once per opening. A failure is left: the line's share covers it.
+
+  A crossed-out line's number that comes in more than 8 seconds after his change is kept for next time,
+  but that meal keeps the share it settled on (lineAnswer in meal.ts).
 */
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
 import { dropVoice, hasInflight, loadVoice, readFood, READER_VERSION, takeInflight, type FoodRead } from '../lib/readFood'
 import { afterFailure, answer, kindOf, RETRY_WAITS } from './retry'
 import type { DayLog, Extra, FoodNote, ItemKcal, Journal, MealItem, MealLog } from './log'
 import { deviceId } from './merge'
-import { itemKey, rowsFromRead } from './meal'
+import { itemKey, lineAnswer, rowsFromRead } from './meal'
 import { lessonOf, remember } from './foods'
 
 /** The gap between read-ahead reads, and after any other read */
@@ -99,19 +104,21 @@ export function keepAhead(j: Journal, text: string, kcal: number): Journal {
   if (was?.kcal !== undefined) return j
   const value: ItemKcal = { kcal, from: 'reader', reader: READER_VERSION }
   if (was?.pending) {
-    const done = patchPending(j, was.pending.id, n => { const k = { ...n, kcal }; delete k.pending; return k }, r => [{ ...stripPending(r), kcal }])
+    const done = patchPending(j, was.pending.id, n => { const k = { ...n, kcal }; delete k.pending; return k }, r => [lineAnswer(r, kcal)])
     if (done) return { ...done, itemKcal: { ...done.itemKcal, [key]: value } }
   }
   return { ...j, itemKcal: { ...j.itemKcal, [key]: value } }
 }
-const stripPending = (r: MealItem): MealItem => { const n = { ...r }; delete n.pending; return n }
 
-export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journal) => void, onRead: (r: FoodRead) => void, ahead: string[] = []): void {
+export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journal) => void, onRead: (r: FoodRead) => void, ahead: string[] = [], first: string[] = []): void {
   const slots = useRef(new Map<string, { tries: number; next: number; after: number; busy: boolean }>())
   // Read-ahead: what's been tried this session, the line being read, when the last read of any kind ended, and whether it has stopped
   const aheadState = useRef({ tried: new Set<string>(), busy: '' as string, lastEnd: 0, off: false })
   const aheadRef = useRef(ahead)
   aheadRef.current = ahead
+  // The open meal's lines: tried once per opening (a new list is a new opening)
+  const firstRef = useRef({ lines: first, tried: new Set<string>() })
+  if (firstRef.current.lines !== first) firstRef.current = { lines: first, tried: new Set() }
   const apply = useCallback((id: string, fn: <T extends Note>(n: T) => T, rows?: (r: MealItem) => MealItem[]) => {
     const next = patchPending(jRef.current, id, fn, rows)
     if (next) save(next)
@@ -178,21 +185,31 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
     readAhead()
   }, [apply, jRef, stuck])   // eslint-disable-line react-hooks/exhaustive-deps -- readAhead reads refs only
 
-  /** One plan line read ahead, if nothing else is being read and the last read ended a few seconds ago */
+  /** One plan line read ahead: the open meal's first, at once; otherwise only if nothing else is being
+      read and the last read ended a few seconds ago */
   function readAhead() {
     const a = aheadState.current
-    if (a.off || a.busy || Date.now() - a.lastEnd < AHEAD_GAP) return
-    if ([...slots.current.values()].some(s => s.busy)) return
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { a.off = true; return }
-    const text = aheadList(jRef.current, aheadRef.current, a.tried)[0]
-    if (!text) return
+    if (a.busy) return
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    const f = firstRef.current
+    const urgent = offline ? undefined : aheadList(jRef.current, f.lines, f.tried)[0]
+    let text = urgent
+    if (!text) {
+      if (a.off || Date.now() - a.lastEnd < AHEAD_GAP) return
+      if ([...slots.current.values()].some(s => s.busy)) return
+      if (offline) { a.off = true; return }
+      text = aheadList(jRef.current, aheadRef.current, a.tried)[0]
+      if (!text) return
+    }
     const key = itemKey(text)
+    if (urgent) f.tried.add(key)
     a.tried.add(key)
     a.busy = key
-    readFood({ text: text.trim() }).then(answer).then(r => {
-      save(keepAhead(jRef.current, text, rowsFromRead({ id: '', text: '', plan: true }, r)[0].kcal!))
-    }, () => { a.off = true })   // any failure, refusal or offline: no more read-ahead until the app next opens
-      .finally(() => { a.busy = ''; a.lastEnd = Date.now() })
+    const line = text
+    readFood({ text: line.trim() }).then(answer).then(r => {
+      save(keepAhead(jRef.current, line, rowsFromRead({ id: '', text: '', plan: true }, r)[0].kcal!))
+    }, () => { if (!urgent) a.off = true })   // read-ahead stops for the session; the open meal's line is just left
+      .finally(() => { a.busy = ''; a.lastEnd = Date.now(); if (urgent) readAhead() })
   }
 
   // Plan lines whose read gave up start over every time the app opens, with no limit, quietly
@@ -207,7 +224,8 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
 
   // Runs on every change to the journal (cheap when nothing is waiting), on a timer, and when the phone is back
   const ids = waiting(jRef.current).map(w => w.id).join(',')
-  const more = aheadList(jRef.current, ahead, aheadState.current.tried).length > 0 && !aheadState.current.off
+  const more = (aheadList(jRef.current, ahead, aheadState.current.tried).length > 0 && !aheadState.current.off)
+    || aheadList(jRef.current, first, firstRef.current.tried).length > 0
   useEffect(() => {
     if (!ids && !more) return
     run()
@@ -217,5 +235,5 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
     window.addEventListener('online', wake)
     document.addEventListener('visibilitychange', vis)
     return () => { window.clearInterval(t); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', vis) }
-  }, [ids, more, run])
+  }, [ids, more, first, run])
 }

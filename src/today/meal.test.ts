@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { patchPending } from './useFoodQueue'
 import {
-  LINE_DELAY, lineShare, rowName, rowNote, changed, editLine, eatenDish, eatenLine, inPlace, linkStruck, mealTotal, needsLine, plannedRows, putBack, readMeal, rowsFromRead, splitItem,
+  lineShare, rowName, rowNote, changed, editLine, eatenDish, eatenLine, inPlace, linkStruck, mealTotal, needsLine, plannedRows, putBack, readMeal, rowsFromRead, splitItem,
   withKept, type MealView,
 } from './meal'
 import type { Journal, MealItem, MealLog } from './log'
@@ -9,8 +9,10 @@ import type { Journal, MealItem, MealLog } from './log'
 /* Test meal only: the Office Lunch from the meal sheet design */
 const lunch = { items: ['Canteen rice (250–300 ml)', 'Dal or sabzi (1 katori)', 'Curd (1 packet)', 'Salad (1 plate)'], kcal: 550 }
 const fresh = (): MealView => readMeal(lunch)
+/** Struck just now: inside the 8 seconds a crossed-out line has to get its number */
+const NOW = Date.now()
 const strike = (v: MealView, id: string, row: Partial<MealItem> = {}): MealView =>
-  ({ ...v, rows: v.rows.map(r => (r.id === id ? { ...r, struck: 1, ...row } : r)) })
+  ({ ...v, rows: v.rows.map(r => (r.id === id ? { ...r, struck: NOW, ...row } : r)) })
 const add = (v: MealView, row: Partial<MealItem>): MealView =>
   ({ ...v, rows: [...v.rows, { id: `a${v.rows.length}`, text: row.name ?? 'food', ...row }] })
 
@@ -107,10 +109,10 @@ describe('rows', () => {
   })
 
   test('a plan line read takes the whole number and stays one row', () => {
-    const row: MealItem = { id: 'p2', text: 'Curd (1 packet)', plan: true, struck: 1, pending: { id: 'x', since: 0 } }
+    const row: MealItem = { id: 'p2', text: 'Curd (1 packet)', plan: true, struck: Date.now(), pending: { id: 'x', since: 0 } }
     const out = rowsFromRead(row, { cat: 'home', kcal: 100, items: [{ name: 'Curd', kcal: 60.4 }, { name: 'Sugar', kcal: 40.4 }] })
     expect(out).toHaveLength(1)
-    expect(out[0]).toMatchObject({ id: 'p2', plan: true, struck: 1, kcal: 100 })
+    expect(out[0]).toMatchObject({ id: 'p2', plan: true, kcal: 100 })
   })
 
   test('a struck plan line is read once and kept', () => {
@@ -131,13 +133,13 @@ describe('rows', () => {
 
 describe('a plan line he changed', () => {
   const edited = () => {
-    const { rows, version } = editLine(fresh().rows, 'p2', '1 besan laddoo', 5)
+    const { rows, version } = editLine(fresh().rows, 'p2', '1 besan laddoo', NOW)
     return { view: { ...fresh(), rows }, version: version! }
   }
 
   test('the line is struck and his version takes its place, read for calories', () => {
     const { view, version } = edited()
-    expect(view.rows.find(r => r.id === 'p2')?.struck).toBe(5)
+    expect(view.rows.find(r => r.id === 'p2')?.struck).toBe(NOW)
     expect(version).toMatchObject({ text: '1 besan laddoo', for: 'p2' })
     expect(version.pending).toBeDefined()
     expect(inPlace(view.rows, false).map(r => r.id)).toEqual(['p0', 'p1', version.id, 'p3'])
@@ -174,7 +176,7 @@ describe('a plan line he changed', () => {
   test('removing his version leaves the line struck', () => {
     const { view, version } = edited()
     const left = view.rows.filter(r => r.id !== version.id)
-    expect(left.find(r => r.id === 'p2')?.struck).toBe(5)
+    expect(left.find(r => r.id === 'p2')?.struck).toBe(NOW)
     expect(inPlace(left, false).map(r => r.id)).toEqual(['p0', 'p1', 'p2', 'p3'])
   })
 
@@ -197,7 +199,7 @@ describe('logged before the numbers arrive', () => {
 
   /** He changes the egg line's words and logs straight away, before anything is read */
   function loggedEarly() {
-    const { rows, version } = editLine(readMeal(breakfast).rows, 'p1', '3 egg whites bhurji', 1000)
+    const { rows, version } = editLine(readMeal(breakfast).rows, 'p1', '3 egg whites bhurji', Date.now())
     const j0: Journal = { start: '2026-12-01', joined: '2026-12-01', days: {} }
     const linked = linkStruck(j0, { rows, planOff: false })
     const meal: MealLog = { status: 'done', at: 500, planKcal: 400, rows: linked.rows }
@@ -213,9 +215,9 @@ describe('logged before the numbers arrive', () => {
     const t = mealTotal(v)
     expect(t).toMatchObject({ kcal: 400, calculating: 2, needs: 0 })
     expect(eatenLine(t).text).toBe('Calculating calories')
-    // The plan line's read waits behind his version's
+    // The plan line's read starts at once: no hidden wait
     const line = Object.values(j.itemKcal!)[0]
-    expect(line.pending!.after! - Date.now()).toBeGreaterThan(LINE_DELAY - 1000)
+    expect(line.pending!.after).toBeUndefined()
   })
 
   test('the numbers arrive and the total and tile update by themselves', () => {

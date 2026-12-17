@@ -21,8 +21,8 @@ export interface Change {
   rows: MealItem[]
   /** A row to read for calories */
   read?: MealItem
-  /** A plan line now crossed out, whose number is needed. later: his version is read first */
-  line?: { text: string; later: boolean }
+  /** A plan line now crossed out, whose number is needed (read now, unless known) */
+  line?: { text: string }
   /** Reads that no longer matter (the row changed, or got his own number) */
   cancel?: string[]
   /** His own number, to remember with the words */
@@ -74,7 +74,7 @@ export function changeWords(j: Known, rows: MealItem[], id: string, typed: strin
     const versions = rows.filter(x => x.for === lineId)
     // No words: the cross
     if (!words && !own) {
-      if (r.plan) return { rows: rows.map(x => (x.id === lineId ? { ...x, struck: now } : x)), line: { text: line.text, later: false } }
+      if (r.plan) return { rows: rows.map(x => (x.id === lineId ? { ...x, struck: now } : x)), line: { text: line.text } }
       const out = removeRow(rows, r.id)
       return { rows: out.rows, ...(out.gone ? { gone: out.gone } : {}), cancel: reads([r]) }
     }
@@ -86,13 +86,13 @@ export function changeWords(j: Known, rows: MealItem[], id: string, typed: strin
     if (!own && words === line.text.trim()) return { rows: base, cancel }
     // Only the count changed: the line's number, scaled, no read
     const n = !own ? newCount(line.text, words) : null
-    if (n !== null) return { rows: setAmount(base, lineId, n, now), line: { text: line.text, later: false }, cancel }
+    if (n !== null) return { rows: setAmount(base, lineId, n, now), line: { text: line.text }, cancel }
     // His own words (or number) for the line: his version takes its place, and the line is struck
     const mine = rowFor(j, typed, { for: lineId })
     if (!mine.text) mine.text = line.text
     const out = base.flatMap(x => (x.id === lineId ? [{ ...bareRow(x), struck: now }, mine] : [x]))
     return {
-      rows: out, cancel, line: { text: line.text, later: !!mine.pending },
+      rows: out, cancel, line: { text: line.text },
       ...(mine.pending ? { read: mine } : {}), ...(mine.own ? { learn: mine } : {}),
     }
   }

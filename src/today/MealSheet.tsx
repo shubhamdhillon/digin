@@ -23,7 +23,8 @@ import type { MealItem } from './log'
 import { evalDay, type Ctx } from './score'
 import { cancelRead, getDraft, putDraft, readRow, useDraft, type Draft } from './drafts'
 import {
-  changed, counted, fmtKcal, inPlace, mainLabel, mealTotal, needsHint, nothingToLog, putBack, readMeal, removeRow, restoreRow,
+  changed, counted, fmtKcal, inPlace, itemKey, mainLabel, mealTotal, needsHint, nothingToLog, putBack, readMeal, removeRow, restoreRow,
+  totalBusy, waitsOnLine,
   rowName, rowNote, rowState, settle, spinning, struckAll, withKept, type MealView, type Removed,
 } from './meal'
 import { addFood, changeWords, type Change } from './edit'
@@ -39,9 +40,8 @@ export interface MealActions {
   /** A logged meal changed: saved straight away. */
   save: (v: Rows) => void
   undo: () => void
-  /** A plan line crossed out in a draft: its calories, kept (read now, unless read ahead already).
-      later: his version is being read first, so this one waits a few seconds. */
-  askKcal: (text: string, later?: boolean) => void
+  /** A plan line's calories, kept: read now, unless known or on their way. */
+  askKcal: (text: string) => void
   /** Try a read kept in the log again. */
   retry: (pendingId: string) => void
   /** Remember his own numbers (rows), and count the foods he added to this meal (used) */
@@ -104,8 +104,20 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   // "Something else" (old drafts and logs) shows as every plan line crossed out
   const shape = struckAll(logged ? base : { rows: draft?.rows ?? base.rows, planOff: !!draft?.planOff })
   const view: MealView = { ...shape, planKcal: base.planKcal }
-  const rows = settle({ ...view, rows: withKept(view.rows, ctx.j.itemKcal) })
-  const total = mealTotal({ ...view, rows })
+  // Ticks while anything is being read: the spinner after 1 s, a line's share at 8 s, "Taking longer" after 8 s
+  const [now, setNow] = useState(() => Date.now())
+  const kept: MealView = { ...view, rows: withKept(view.rows, ctx.j.itemKcal) }
+  const reading = kept.rows.some(r => rowState(r) === 'calculating')
+  useEffect(() => {
+    if (!reading) return
+    setNow(Date.now())
+    const t = window.setInterval(() => setNow(Date.now()), 250)
+    return () => window.clearInterval(t)
+  }, [reading])
+  const rows = settle(kept, now)
+  const total = mealTotal(kept, now)
+  // The header's "Calculating" waits the same first second as the rows' spinners
+  const busy = total.calculating > 0 && totalBusy(kept, now)
   const online = useOnline()
 
   /* The field: Add item (typing) or a row (edit) */
@@ -114,15 +126,6 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   const barOpen = typing !== undefined || !!edit
   const area = useVisibleArea(barOpen)
 
-  // Ticks while anything is being read: the spinner after 1 s, "Taking longer" after 8 s
-  const [now, setNow] = useState(() => Date.now())
-  const reading = rows.some(r => rowState(r) === 'calculating')
-  useEffect(() => {
-    if (!reading) return
-    setNow(Date.now())
-    const t = window.setInterval(() => setNow(Date.now()), 250)
-    return () => window.clearInterval(t)
-  }, [reading])
 
   /** The rows as they are right now: a tap may have just changed them, before this render */
   const fresh = (): Rows => {
@@ -153,7 +156,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
     for (const id of c.cancel ?? []) cancelRead(id)
     commit(c.rows, patch)
     if (c.read) startRead(c.read)
-    if (c.line && !logged && counted({ rows: c.rows, planOff: false }).struck.some(x => x.text === c.line!.text)) act.askKcal(c.line.text, c.line.later)
+    if (c.line && !logged && counted({ rows: c.rows, planOff: false }).struck.some(x => x.text === c.line!.text)) act.askKcal(c.line.text)
     if (c.learn) act.learn([c.learn])
     if (c.gone) setGone({ ...c.gone, pos })
   }
@@ -220,7 +223,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   /* Rows */
   const strike = (r: MealItem) => {
     const next = fresh().rows.map(x => (x.id === r.id ? { ...x, struck: Date.now() } : x))
-    apply({ rows: next, line: { text: r.text, later: false } })
+    apply({ rows: next, line: { text: r.text } })
   }
   const unstrike = (lineId: string) => {
     const cur = fresh()
@@ -238,7 +241,11 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
     setGone(null)
   }
   /** Opens the field on a row: its words, and his own number written the way he'd type it */
-  const open = (r: MealItem) => setDraft({ edit: { id: r.id, text: r.own && r.kcal !== undefined ? `${r.text} ${r.kcal} cal`.trim() : r.text }, typing: undefined })
+  const open = (r: MealItem) => {
+    // A plan line he might change: its own number is read now, so the total never waits on a hidden read
+    if (r.plan && !ctx.j.itemKcal?.[itemKey(r.text)]) act.askKcal(r.text)
+    setDraft({ edit: { id: r.id, text: r.own && r.kcal !== undefined ? `${r.text} ${r.kcal} cal`.trim() : r.text }, typing: undefined })
+  }
   function retry(r: MealItem) {
     const p = r.pending
     if (!p) return
@@ -253,18 +260,29 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   }
 
   const shown = inPlace(rows, false)
+  /** His version's spinner shows once its line has been calculating for the quiet second */
+  const lineSpinning = (r: MealItem) => {
+    const line = r.for ? rows.find(x => x.id === r.for) : undefined
+    return !!line && waitsOnLine(rows, r, now) && spinning(line, now)
+  }
   const editing = edit ? rows.find(r => r.id === edit.id) : undefined
   const hints = typing !== undefined ? suggest(ctx.j, mealId, typing, shown.filter(r => !r.struck).map(r => r.text)).slice(0, 3) : []
-  const head = l
-    ? `${l.status === 'skip' ? 'Skipped' : 'Logged'} ${fmtTime(l.at % 1440)}${logged ? ` · ${fmtKcal(total)} cal` : ''}`
-    : undefined
+  const head = l ? `${l.status === 'skip' ? 'Skipped' : 'Logged'} ${fmtTime(l.at % 1440)}` : undefined
+  const nothing = nothingToLog(view)
+  // The meal's number: nothing when there's nothing to log; "Calculating" while it depends on a read that has
+  // run past its first quiet second; otherwise the number (food that needs calories counts as nothing until he
+  // adds it). A number that comes within that second just appears, fading in.
+  const number = nothing ? null
+    : busy ? <span className="mls-head__kcal is-busy"><i className="mls-spin" />Calculating</span>
+    : <span key={fmtKcal(total)} className="mls-head__kcal is-in">{fmtKcal(total)} cal</span>
 
   const status = (r: MealItem) => {
     if (r.plan) return null   // plan lines show no number
-    const s = rowState(r)
+    const s = waitsOnLine(rows, r, now) ? 'calculating' : rowState(r, now)
     if (s === 'needs') return <WarnIcon />
     // Offline: no spinner and no mark; the second line says it's waiting for the internet
-    if (s === 'calculating') return online && spinning(r, now) ? <span className="mls-spin" role="img" aria-label="Calculating calories" /> : null
+    // His version waits with its line, so its number and the total appear together
+    if (s === 'calculating') return online && (spinning(r, now) || lineSpinning(r)) ? <span className="mls-spin" role="img" aria-label="Calculating calories" /> : null
     if (r.kcal === undefined) return null
     return <span className="mls-num">{r.own ? '' : '~'}{r.kcal.toLocaleString('en-IN')}</span>
   }
@@ -321,7 +339,6 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
     </div>
   )
 
-  const nothing = !logged && nothingToLog(view)
   const footer = barOpen ? bar : (
     <>
       {total.needs > 0 && <p className="mls-hint-line"><i className="mls-needs" />{needsHint(total.needs)}</p>}
@@ -333,8 +350,8 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
       ) : (
         <>
           {/* Never off for a read: it logs the rows on screen, and numbers still coming fill in by themselves */}
-          <button className="sheet-btn sheet-btn--main" disabled={nothing}
-            onClick={() => { const v = fresh(); act.log(v, !changed(v)) }}>{mainLabel(view, total)}</button>
+          <button className="sheet-btn sheet-btn--main" disabled={!logged && nothing}
+            onClick={() => { const v = fresh(); act.log(v, !changed(v)) }}>{mainLabel(view)}</button>
           <button className="mls-link" onClick={act.skip}>Skipped it</button>
         </>
       )}
@@ -345,6 +362,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
     <div className="mls-head">
       <Art name={m.icon} color={MEAL_COLOR[m.icon]} size={22} />
       <h2 className="mls-head__title">{m.name}</h2>
+      {number}
       {head && <p className="mls-head__line">{head}</p>}
     </div>
   )
