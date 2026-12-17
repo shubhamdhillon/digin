@@ -11,8 +11,11 @@ import type { Journal } from './log'
 const AFTER_CHANGE = 1500
 const EVERY = 60_000
 
-/** Returns kick(): call it after saving a change. adopt() takes in what other devices added. */
-export function useJournalSync(jRef: MutableRefObject<Journal>, adopt: (j: Journal) => void): () => void {
+/** Returns kick(): call it after saving a change. adopt() takes in what other devices added.
+    synced() is told what the account has, each time it confirms a sync (the sign-out check counts what came after). */
+export function useJournalSync(jRef: MutableRefObject<Journal>, adopt: (j: Journal) => void, synced?: (account: Journal) => void): () => void {
+  const told = useRef(synced)
+  told.current = synced
   const busy = useRef(false)
   const again = useRef(false)
   const timer = useRef<number | undefined>(undefined)
@@ -24,6 +27,7 @@ export function useJournalSync(jRef: MutableRefObject<Journal>, adopt: (j: Journ
       const sent = jRef.current
       const merged = await syncJournal(sent).catch(() => null)
       if (merged) {
+        told.current?.(merged)
         // Taps made while it was sending are kept, and sent next time round
         const changed = jRef.current !== sent
         const next = changed ? mergeJournal(jRef.current, merged) : merged

@@ -60,6 +60,9 @@ export function weeksRange(a: Answers): [number, number] | null {
     Every place that shows the goal (setup's summary, Today) gets it from here, through buildPlan's waterMl. */
 export const waterGoalMl = (ml: number) => Math.max(250, Math.round(ml / 250) * 250)
 
+/** Water for a body: 35 ml a kg, kept between 2 and 3.5 litres */
+export const waterForWeight = (kg: number) => Math.min(Math.max(kg * 35, 2000), 3500)
+
 /** "2.25" for 2,250 ml: litres, no trailing zeros */
 export const fmtLitres = (ml: number) => String(Number((ml / 1000).toFixed(2)))
 
@@ -122,7 +125,7 @@ export function buildPlan(a: Answers): Plan {
         better: 'Keeps you strong and full. Most Indian meals fall short here.',
       }[a.goal ?? 'steady']
 
-  const waterMl = waterGoalMl(Math.min(Math.max(a.weight * 35, 2000), 3500))
+  const waterMl = waterGoalMl(waterForWeight(a.weight))
 
   const lifts = a.goal === 'recomp' || a.goal === 'muscle'
   const move: PlanLine = lifts
@@ -191,8 +194,8 @@ export function buildPlan(a: Answers): Plan {
 const dayName: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
 
 function ownPlan(a: Answers): Plan {
-  // The day's water comes from their plan, or 2 litres
-  const waterMl = waterGoalMl(a.myWaterMl ?? 2000)
+  // The day's water comes from an uploaded plan, or from his weight: 35 ml a kg, 2 to 3.5 litres
+  const waterMl = waterGoalMl(a.myWaterMl ?? waterForWeight(a.weight))
   const lines: PlanLine[] = [
     { key: 'cal', group: 'hero', label: 'Calories', value: fmt(a.myCalories), reason: '' },
     { key: 'protein', group: 'day', label: 'Protein', value: `${a.myProtein} g`, reason: '' },

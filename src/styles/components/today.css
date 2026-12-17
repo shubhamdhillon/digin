@@ -334,4 +334,75 @@
   }
 }
 
-.nowrap { white-space: nowrap; }
+.nowrap { white-space: nowrap; 
+  /* ---------- You ---------- */
+  /* The round button with his initial, on Today's date line and Journey's title line */
+  .today__top, .journey__top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .today__top { margin: 14px 4px 12px; }
+  .today__top .today__date { margin: 0; }
+  .journey__top { margin: 14px 4px 16px; }
+  .journey__top .journey__title { margin: 0; }
+  .you-btn {
+    display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--radius-pill);
+    background: var(--card); color: var(--text); font-size: var(--size-15); font-weight: var(--weight-black);
+  }
+  .you-btn .you-icon { width: 18px; height: 18px; color: var(--text-muted); }
+  .you-card .kit-navrow { padding: 15px 16px; }
+  .you-btn:active { opacity: 0.7; }
+
+  /* The page: slides in over Today or Journey, the nav hidden under it */
+  .you-page {
+    position: absolute; inset: 0; z-index: 6; overflow-y: auto; overscroll-behavior: contain; background: var(--bg);
+    padding: calc(var(--safe-top) + 12px) 18px calc(32px + env(safe-area-inset-bottom));
+  }
+  .you__top { margin-top: 14px; }
+  .you__name { font-size: var(--size-28); font-weight: var(--weight-black); color: var(--text); margin: 18px 4px 0; }
+  .you__group { font-size: var(--size-17); font-weight: var(--weight-black); color: var(--text); margin: 24px 4px 12px; }
+
+  /* Plan tiles: flat card colour, not lit */
+  .you-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .you-tile {
+    display: flex; flex-direction: column; align-items: flex-start; text-align: left;
+    background: var(--card); border-radius: 22px; padding: 16px 14px 17px;
+  }
+  .you-tile img { width: 44px; height: 34px; object-fit: contain; object-position: left center; margin-bottom: 12px; }
+  .you-tile b { font-size: var(--size-18); font-weight: var(--weight-black); color: var(--text); font-variant-numeric: tabular-nums; }
+  .you-tile span { font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--hint); margin-top: 2px; }
+  .you-tile:active { opacity: 0.8; }
+
+  /* Groups of answers */
+  .you-card { background: var(--card); border-radius: 22px; overflow: hidden; }
+  .you-icon { width: 20px; height: 20px; flex: none; }
+  .you__end { margin-top: 24px; }
+  .you__version { text-align: center; font-size: var(--size-12); font-weight: var(--weight-bold); color: var(--hint); margin: 14px 0 0; }
+
+  /* Weigh-ins far from the plan's weight */
+  .you-drift {
+    display: flex; align-items: center; gap: var(--space-3); margin-top: 16px;
+    background: var(--card); border-radius: 20px; padding: 14px 14px 14px 16px;
+  }
+  .you-drift > div { flex: 1; min-width: 0; }
+  .you-drift__title { font-size: var(--size-15); font-weight: var(--weight-heavy); color: var(--text); }
+  .you-drift__line { font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted); margin-top: 2px; }
+  .you-drift__btn {
+    flex: none; padding: 8px 14px; border-radius: var(--radius-pill);
+    background: var(--action); color: var(--on-action); font-size: var(--size-13); font-weight: var(--weight-heavy);
+  }
+
+  /* The sheets: a setup question, then what it changes */
+  .you-q { margin-top: var(--space-3); }
+  .you-fx { margin: var(--space-5) var(--space-1) var(--space-2); }
+  .you-fx__title { font-size: var(--size-13); font-weight: var(--weight-heavy); color: var(--hint); margin-bottom: var(--space-2); }
+  .you-fx__none { font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--text-muted); margin-bottom: var(--space-2); }
+  .you-fx__row {
+    display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0;
+    font-size: var(--size-14); border-top: 1px solid var(--rule);
+  }
+  .you-fx__row:first-of-type { border-top: 0; }
+  .you-fx__row span { color: var(--text-muted); font-weight: var(--weight-bold); }
+  .you-fx__row b { color: var(--text); font-weight: var(--weight-heavy); text-align: right; font-variant-numeric: tabular-nums; }
+  .you-from { margin-top: var(--space-4); }
+
+  /* Journey's goal: how many kg are left */
+  .jweight__nums small { font-size: var(--size-12); font-weight: var(--weight-bold); color: var(--text-muted); }
+}

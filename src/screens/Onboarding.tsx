@@ -411,6 +411,13 @@ const STEPS: Step[] = [
   },
 ]
 
+/** One setup question (title, help line, and its options), so the You page asks it again in a sheet exactly as setup does */
+// eslint-disable-next-line react/only-export-components
+export function setupQuestion(id: string): Pick<Step, 'title' | 'help' | 'body'> | null {
+  const s = STEPS.find(x => x.id === id)
+  return s ? { title: s.title, help: s.help, body: s.body } : null
+}
+
 const FURTHEST = 'disc.setup.furthest'
 const readFurthest = () => { try { return Number(localStorage.getItem(FURTHEST) ?? 0) || 0 } catch { return 0 } }
 

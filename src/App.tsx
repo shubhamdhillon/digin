@@ -83,6 +83,15 @@ export default function App() {
   const [under, setUnder] = useState(false)
   const splashLeaving = useCallback((welcomeNext: boolean) => { if (welcomeNext) setUnder(true) }, [])
 
+  /** Signed out from the You page: Home has already cleared his things from the phone */
+  function signedOut() {
+    try { localStorage.removeItem(SIGNED_IN) } catch { /* ignore */ }
+    setSignedInAs(null)
+    setEmail('')
+    setAnswers(loadAnswers().answers)
+    setScreen('welcome')
+  }
+
   function start() {
     setScreen('setup')
   }
@@ -135,7 +144,7 @@ export default function App() {
       {screen === 'code' && <Code email={email} onBack={() => setScreen('email')} onVerified={verified} />}
       {screen === 'in' && (
         <>
-          <Home who={signedInAs ?? email} onSetUp={() => setScreen('setup')} />
+          <Home who={signedInAs ?? email} onSetUp={() => setScreen('setup')} onSignOut={signedOut} />
           {saveError && <p className="field-note field-note--error" style={{ position: 'absolute', bottom: 90, left: 22, right: 22 }}>{saveError}</p>}
         </>
       )}

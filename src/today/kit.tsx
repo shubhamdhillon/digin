@@ -107,14 +107,16 @@ function Grow({ value, onChange, onEnter, placeholder, label }: {
 
 /** Outlined chips, names only: one line that scrolls sideways, or (wrap) centred lines, like Walk's times */
 /** Outlined choices. marked: the one to point out with the small accent dot (water's usual size). */
-export function Chips({ items, onPick, label = 'Suggestions', wrap = false, marked }: {
-  items: string[]; onPick: (s: string) => void; label?: string; wrap?: boolean; marked?: string
+/** on: the picked ones, as a choice (training days, the weigh-in day): outlined in the accent colour. */
+export function Chips({ items, onPick, label = 'Suggestions', wrap = false, marked, on }: {
+  items: string[]; onPick: (s: string) => void; label?: string; wrap?: boolean; marked?: string; on?: string[]
 }) {
   if (!items.length) return null
   return (
-    <div className={wrap ? 'kit-hints kit-hints--wrap' : 'kit-hints'} role="list" aria-label={label}>
+    <div className={wrap ? 'kit-hints kit-hints--wrap' : 'kit-hints'} role={on ? 'group' : 'list'} aria-label={label}>
       {items.map(s => (
-        <button key={s} type="button" role="listitem" className="kit-hint" onClick={() => onPick(s)} aria-current={s === marked ? 'true' : undefined}>
+        <button key={s} type="button" role={on ? undefined : 'listitem'} className="kit-hint" onClick={() => onPick(s)} aria-current={s === marked ? 'true' : undefined}
+          aria-pressed={on ? on.includes(s) : undefined}>
           {s === marked && <i className="kit-dot" aria-hidden="true" />}{s}
         </button>
       ))}
@@ -154,7 +156,7 @@ export function MainButton({ onClick, disabled, children }: { onClick: () => voi
   return <button className="sheet-btn sheet-btn--main" disabled={disabled} onClick={onClick}>{children}</button>
 }
 
-/** The other real answer, outlined. At most one per sheet. */
+/** The other real answer, in a soft fill. At most one per sheet. */
 export function SecondButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return <button className="sheet-btn sheet-btn--second" onClick={onClick}>{children}</button>
 }
@@ -175,12 +177,26 @@ export function NeedsLine({ text, onClick }: { text: string; onClick?: () => voi
   return <p className="kit-hint-line"><i className="kit-needs" />{text}</p>
 }
 
+/** A row that opens something: an icon, the label, a value on the right in muted text, a small chevron.
+    On a card (the You page) or straight on a sheet (a "why" sheet's Built from). hint: the value in the hint colour. */
+export function NavRow({ icon, label, value, hint, onClick }: { icon: ReactNode; label: string; value?: string; hint?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="kit-navrow" onClick={onClick}>
+      <span className="kit-navrow__icon">{icon}</span>
+      <span className="kit-navrow__label">{label}</span>
+      {value !== undefined && <span className={`kit-navrow__value${hint ? ' is-hint' : ''}`}>{value}</span>}
+      <span className="kit-navrow__caret">{ChevronIcon()}</span>
+    </button>
+  )
+}
+
 /* ---------- Icons, drawn in the text colour ---------- */
 const svg = (d: ReactNode, size = 18) => (
   <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
 )
 export const CrossIcon = () => svg(<path d="M7 7l10 10M17 7 7 17" />, 16)
 export const BackIcon = () => svg(<><path d="M5 12a7 7 0 1 0 2.05-4.95" /><path d="M5 4v4h4" /></>, 16)
+export const ChevronIcon = () => svg(<path d="M9.5 6l6 6-6 6" />, 14)
 export const PlusIcon = () => svg(<path d="M12 5v14M5 12h14" />)
 export const TickIcon = () => svg(<path d="M5 12.5l4.5 4.5L19 7.5" />)
 export const SendIcon = () => svg(<path d="M12 19V5M6 11l6-6 6 6" />, 20)

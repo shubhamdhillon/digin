@@ -9,9 +9,12 @@ export class MakePlanError extends Error {}
 
 const trainingLevel = (days: number): Answers['workouts'] => (days === 0 ? 'none' : days <= 2 ? 'some' : days <= 4 ? 'regular' : 'lots')
 
+/** His answers as the built plan reads them, with his training days as how much he trains */
+export const madeAnswers = (a: Answers): Answers => ({ ...a, path: 'build', workouts: trainingLevel(a.myWorkoutDays ?? 3) })
+
 /** The day's calories and protein for a plan the app makes. */
 export function makeTargets(a: Answers): { calories: number; protein: number } {
-  const at: Answers = { ...a, path: 'build', workouts: trainingLevel(a.myWorkoutDays ?? 3) }
+  const at = madeAnswers(a)
   const built = buildPlan(at)
   const noCut = built.calories >= maintenance(at) - 60   // health or a light frame: the built plan already refused to cut
   const calories = a.goal === 'lose' && !noCut ? targetCalories(at, a.pace ?? 'steady').calories : built.calories

@@ -4,10 +4,14 @@ import { DaySquare } from './Week'
 import { addDays, daysBetween, mondayOf } from './log'
 import { evalJourney, evalWeek, fmtDate, weekIndex, weekWalk, type Ctx, type JourneyEval } from './score'
 import { ICON } from './palette'
-import { fmtKg } from './weight'
 import { QuietLink } from './kit'
+import { YouButton } from './YouView'
+import { kgLeft } from './you'
+import { fmtKg, latestWeight } from './weight'
 
-export function JourneyView({ ctx, onWeek, onWeight }: { ctx: Ctx; onWeek: (monday: string) => void; onWeight: () => void }) {
+export function JourneyView({ ctx, me, onYou, onWeek, onWeight }: {
+  ctx: Ctx; me: string; onYou: () => void; onWeek: (monday: string) => void; onWeight: () => void
+}) {
   const jr = evalJourney(ctx)
   const thisMonday = mondayOf(ctx.today)
   const firstMonday = mondayOf(ctx.j.start)
@@ -20,7 +24,10 @@ export function JourneyView({ ctx, onWeek, onWeight }: { ctx: Ctx; onWeek: (mond
   const v = jr.weight
   return (
     <div className="journey">
-      <h1 className="journey__title">Journey</h1>
+      <div className="journey__top">
+        <h1 className="journey__title">Journey</h1>
+        <YouButton name={me} onClick={onYou} />
+      </div>
       <section className="jhero">
         <Flag size={52} color={ICON.accent} />
         {v.kind === 'reached'
@@ -73,13 +80,14 @@ function WeightSection({ ctx, jr, onWeight }: { ctx: Ctx; jr: JourneyEval; onWei
   const t = jr.trend
   const goal = ctx.a.target
   const kg = (n: number) => `${fmtKg(n)} kg`
+  const left = kgLeft(ctx.a.goal, goal, t.now ?? latestWeight(ctx.j) ?? ctx.a.weight)
   return (
     <section className="jweight" aria-label="Weight">
       <div className="section-head"><h2>Weight</h2></div>
       <div className="jweight__nums">
         <span><em>Start</em><b>{kg(ctx.a.weight)}</b></span>
         {t.now !== null && <span><em>Now</em><b>{kg(t.now)}</b></span>}
-        {goal !== undefined && <span><em>Goal</em><b>{kg(goal)}</b></span>}
+        {goal !== undefined && <span><em>Goal</em><b>{kg(goal)}</b>{left && <small>{left}</small>}</span>}
       </div>
       {t.weeks.length >= 2 && <WeightLine x={t.weeks.map(w => w.monday)} kept={t.kept} kg={t.weeks.map(w => w.kg)} />}
       <QuietLink onClick={onWeight}>Log weight</QuietLink>

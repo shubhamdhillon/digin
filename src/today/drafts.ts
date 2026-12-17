@@ -66,6 +66,12 @@ function purge() {
   if (Object.keys(keep).length !== Object.keys(all).length) { all = keep; persist() }
 }
 
+/** Signing out: his unlogged drafts leave the phone */
+export function forgetDrafts(w: string) {
+  try { localStorage.removeItem(KEY(w)) } catch { /* ignore */ }
+  if (w === who) { all = {}; loaded = false }
+}
+
 function persist() {
   try { localStorage.setItem(KEY(who), JSON.stringify(all)) } catch { /* storage full or private mode */ }
   for (const l of listeners) l()

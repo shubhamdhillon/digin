@@ -71,6 +71,8 @@ export function fixSizes(j: Journal, usual: number): Journal | null {
 
 /* What this phone added, so "Remove last" takes away the right size. Kept on this phone only, for one day. */
 const LAST = 'digin.water.last'
+/** Signing out: which water add was his last leaves the phone */
+export function forgetWaterLast() { try { localStorage.removeItem(LAST) } catch { /* ignore */ } }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 const local = (): Store | null => { try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null } }
 

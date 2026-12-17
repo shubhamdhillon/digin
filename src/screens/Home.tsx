@@ -5,7 +5,7 @@
 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { defaultAnswers, loadAnswers, type Answers } from '../onboarding/answers'
+import { clearAnswers, defaultAnswers, loadAnswers, type Answers } from '../onboarding/answers'
 import { Art, Check, Coin, Flag, WaterDrop, type ArtName } from '../today/Art'
 import { TodayView } from '../today/TodayView'
 import { Tour, type TourStep } from '../today/Tour'
@@ -21,25 +21,28 @@ import { Sheet, SheetHead } from '../today/Sheet'
 import { MainButton, QuietLink } from '../today/kit'
 import { MealSheet, type MealActions } from '../today/MealSheet'
 import { askItemKcal, cap, linkStruck, mealTotal, plannedRows, readMeal, SLOW_MS, withKept } from '../today/meal'
-import { getDraft, handOver, onLearn, putDraft, resumeReads } from '../today/drafts'
+import { forgetDrafts, getDraft, handOver, onLearn, putDraft, resumeReads } from '../today/drafts'
 import { lessonOf, remember, used } from '../today/foods'
 import { patchPending } from '../today/useFoodQueue'
 import { catOf } from '../today/food'
 import { useFoodQueue } from '../today/useFoodQueue'
 import { useJournalSync } from '../today/useJournalSync'
-import { newId, stampJournal } from '../today/merge'
+import { deviceId, newId, stampJournal } from '../today/merge'
 import { InstallCard } from '../today/InstallCard'
-import { READER_VERSION, type FoodRead } from '../lib/readFood'
+import { forgetVoice, READER_VERSION, type FoodRead } from '../lib/readFood'
 import { MEAL_COLOR, shortName } from '../today/plan'
 import {
-  addDays, dayLog, loadJournal, minutesNow, saveJournal, todayKey, withDay,
+  addDays, dayLog, forgetJournal, loadJournal, minutesNow, saveJournal, todayKey, withDay,
   type DayLog, type Journal, type MealLog,
 } from '../today/log'
 import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
-import { fmtKg, lastBefore, latestWeight, weighCard, withWeight } from '../today/weight'
-import { addedText, addWater, fixSizes, forgetLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
+import { fmtKg, lastBefore, latestWeight, trendOf, weighCard, withWeight } from '../today/weight'
+import { addedText, addWater, fixSizes, forgetLast, forgetWaterLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
 import { ICON, NAV } from '../today/palette'
+import { YouView } from '../today/YouView'
+import { EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
+import { applyAnswers, drift as driftOf, markOf, unsavedCount, type RowId, type SyncMark, type Tile } from '../today/you'
 
 type SheetState =
   | { kind: 'meal'; key: string; id: string }
@@ -54,6 +57,10 @@ type SheetState =
   | { kind: 'walk'; key: string }
   | { kind: 'plus' }
   | { kind: 'night'; key: string; mealId?: string }
+  | { kind: 'you-edit'; row: RowId; start?: number }
+  | { kind: 'you-why'; tile: Tile }
+  | { kind: 'feedback' }
+  | { kind: 'signout'; n: number }
 
 interface ToastMsg { text: string; icon?: ArtName; color?: string; water?: number }
 interface Toast extends ToastMsg { undo?: () => void; id: number }
@@ -78,9 +85,26 @@ function sendSetup(who: string, a: Answers) {
     .then(({ error }) => { if (!error) try { localStorage.removeItem(UNSENT(who)) } catch { /* ignore */ } })
     .catch(() => { /* sent again when the phone is back online */ })
 }
+/* His name from the Google account, kept on the phone so the You button never waits for the network */
+const NAME = (who: string) => `digin.name.${who || 'me'}`
+/* What the account had at the last sync it confirmed: the sign-out check counts what came after */
+const MARK = (who: string) => `digin.journal.synced.${who || 'me'}`
+function readMark(who: string): SyncMark | null {
+  try { const raw = localStorage.getItem(MARK(who)); return raw ? JSON.parse(raw) as SyncMark : null } catch { return null }
+}
+/** Signing out: everything that is this person's leaves the phone. The account keeps it all.
+    Kept: this phone's device id (water counts by device), the tour, the install card and the splash, which aren't his. */
+function forgetPerson(who: string) {
+  forgetJournal(who)
+  forgetDrafts(who)
+  forgetWaterLast()
+  void forgetVoice()
+  clearAnswers()
+  try { for (const k of [CACHE(who), UNSENT(who), NAME(who), MARK(who)]) localStorage.removeItem(k) } catch { /* ignore */ }
+}
 const hasSetup = (a: Answers) => !!(a.goal || a.planSource || a.myNumbersSet)
 
-export default function Home({ who, preset, onSetUp }: { who: string; preset?: Answers; onSetUp: () => void }) {
+export default function Home({ who, preset, onSetUp, onSignOut }: { who: string; preset?: Answers; onSetUp: () => void; onSignOut: () => void }) {
   const [a, setA] = useState<Answers | null | undefined>(preset ?? undefined)
 
   useEffect(() => {
@@ -109,13 +133,27 @@ export default function Home({ who, preset, onSetUp }: { who: string; preset?: A
       </main>
     )
   }
-  return <HomeIn who={who} a={a} onAnswers={next => { setA(next); writeCache(who, next); sendSetup(who, next) }} />
+  return <HomeIn who={who} a={a} onAnswers={next => { setA(next); writeCache(who, next); sendSetup(who, next) }} onSignOut={onSignOut} />
 }
 
-function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a: Answers) => void }) {
+type Tab = 'today' | 'journey'
+
+function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onAnswers: (a: Answers) => void; onSignOut: () => void }) {
   const [clock, setClock] = useState(() => new Date())
   const [j, setJ] = useState<Journal>(() => loadJournal(who))
-  const [tab, setTab] = useState<'today' | 'journey'>('today')
+  const [tab, setTab] = useState<Tab>('today')
+  // The You page slides in over the tab it was opened from, and goes back to it
+  const [you, setYou] = useState(false)
+  const [me, setMe] = useState(() => { try { return localStorage.getItem(NAME(who)) ?? '' } catch { return '' } })
+  useEffect(() => {
+    supabase?.auth.getSession().then(({ data }) => {
+      const m = data.session?.user.user_metadata
+      const name = String(m?.full_name ?? m?.name ?? '').trim()
+      if (!name) return
+      setMe(name)
+      try { localStorage.setItem(NAME(who), name) } catch { /* ignore */ }
+    }).catch(() => { /* the kept name, or the person icon */ })
+  }, [who])
   const [sheet, setSheetRaw] = useState<SheetState | null>(null)
   const [closing, setClosing] = useState(false)
   const closeToken = useRef(0)
@@ -144,7 +182,7 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
 
   // Swiping in from the left leaves "Filling in" or goes from Journey back to Today
   useSwipeNav({
-    back: fillKey ? () => setFillKey(null) : tab === 'journey' ? () => setTab('today') : undefined,
+    back: you ? undefined : fillKey ? () => setFillKey(null) : tab === 'journey' ? () => setTab('today') : undefined,
   })
 
   const today = todayKey(clock)
@@ -159,8 +197,14 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
   useEffect(() => { if (fillKey && fillKey !== addDays(today, -1)) setFillKey(null) }, [fillKey, today])
 
   /* Saving: on the phone at once, then to the account (useJournalSync) */
-  const adopt = useCallback((next: Journal) => { saveJournal(who, next); jRef.current = next; setJ(next) }, [who])
-  const kick = useJournalSync(jRef, adopt)
+  // After signing out nothing is written back to the phone, even by a sync that was already on its way
+  const signedOut = useRef(false)
+  const adopt = useCallback((next: Journal) => { if (signedOut.current) return; saveJournal(who, next); jRef.current = next; setJ(next) }, [who])
+  const synced = useCallback((account: Journal) => {
+    if (signedOut.current) return
+    try { localStorage.setItem(MARK(who), JSON.stringify(markOf(account, deviceId()))) } catch { /* ignore */ }
+  }, [who])
+  const kick = useJournalSync(jRef, adopt, synced)
   // Every change is stamped against what was there before, so it can be merged with other devices
   const store = useCallback((next: Journal) => { adopt(stampJournal(jRef.current, next)); kick() }, [adopt, kick])
   const lastAction = useRef(0)
@@ -402,13 +446,14 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
     dayTap: (key: string) => setSheet({ kind: 'day', key }),
     exitFill: () => navigate('back', () => setFillKey(null)),
     openJourney: () => navigate('forward', () => setTab('journey')),
+    youOpen: () => openYou(),
     extraOpen: (index: number) => openExtras(viewKey, { index }),
     weighOpen: () => setSheet({ kind: 'weight', due: weighCard(ctx.j, ctx.today, ctx.a.weighIn ?? 'mon') ?? undefined }),
   }
 
   /* The night question, and the morning after. Only when nothing else is open. */
   useEffect(() => {
-    if (sheet || fillKey || tab !== 'today' || !tourDone) return
+    if (sheet || fillKey || tab !== 'today' || you || !tourDone) return
     // Never interrupt someone who is busy logging: wait until they've been still for a few seconds
     const wait = Math.max(900, 6000 - (Date.now() - lastAction.current))
     const t = window.setTimeout(() => {
@@ -427,7 +472,7 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
       if (next) setSheet(next)
     }, wait)
     return () => window.clearTimeout(t)
-  }, [ctx, sheet, fillKey, tab, today, tourDone])
+  }, [ctx, sheet, fillKey, tab, you, today, tourDone])
 
   // Closing slides the sheet away first; opening another sheet cancels that
   function tourSteps(): TourStep[] {
@@ -441,6 +486,34 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
       { target: '.pair .tile:nth-child(2)', radius: 22, title: 'Water', line: `Tap it when you finish a ${sizeWord(a.container)}. Hold it for other sizes.` },
       { target: '.nav__add', radius: 30, title: 'Ate something extra?', line: 'Add it here. You can also ask before you eat.' },
     ]
+  }
+
+  /* You */
+  const openYou = () => navigate('forward', () => setYou(true))
+  const trend = trendOf(j, a.weighIn ?? 'mon')
+  const nowKg = trend.now ?? latestWeight(j) ?? a.weight
+  const drift = driftOf(a.weight, trend.now)
+  async function sendFeedback(text: string): Promise<boolean> {
+    if (!supabase || navigator.onLine === false) return false
+    try {
+      const { error } = await supabase.from('feedback').insert({ message: text, app_version: __VERSION__ })
+      if (error) return false
+    } catch { return false }
+    close()
+    setToast({ id: Date.now(), text: 'Sent. Thank you.' })
+    return true
+  }
+  async function signOutNow() {
+    signedOut.current = true
+    try { await supabase?.auth.signOut({ scope: 'local' }) } catch { /* the phone forgets the session either way */ }
+    forgetPerson(who)
+    onSignOut()
+  }
+  /** Straight out when everything has reached the account; otherwise say what would be lost first */
+  const signOut = () => {
+    const n = unsavedCount(jRef.current, readMark(who), deviceId(), isUnsent(who))
+    if (n > 0) setSheet({ kind: 'signout', n })
+    else void signOutNow()
   }
 
   const close = () => {
@@ -520,6 +593,15 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
             setToast({ id: Date.now(), text: `Saved ${fmtKg(kg)} kg.` })
           }} />
       }
+      case 'you-edit':
+        return <EditSheet key={sheet.row} a={a} id={sheet.row} start={sheet.start} nowKg={nowKg} onClose={close}
+          onSave={patch => { onAnswers(applyAnswers(a, patch)); close() }} />
+      case 'you-why':
+        return <WhySheet a={a} tile={sheet.tile} onClose={close} onRow={row => setSheet({ kind: 'you-edit', row })} />
+      case 'feedback':
+        return <FeedbackSheet onClose={close} onSend={sendFeedback} />
+      case 'signout':
+        return <SignOutSheet n={sheet.n} onClose={close} onSignOut={() => void signOutNow()} />
       case 'day':
         return <DaySheet ctx={ctx} dayKey={sheet.key} onClose={close}
           onWalk={() => setSheet({ kind: 'walk', key: sheet.key })}
@@ -551,9 +633,18 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
       <div className="home__scroll">
         {tab === 'today' && !fillKey && tourDone && <InstallCard logged={logged} />}
         {tab === 'today'
-          ? <TodayView ctx={ctx} viewKey={viewKey} fill={!!fillKey} justLit={justLit} act={act} />
-          : <JourneyView ctx={ctx} onWeek={monday => setSheet({ kind: 'week', monday })} onWeight={() => setSheet({ kind: 'weight' })} />}
+          ? <TodayView ctx={ctx} viewKey={viewKey} fill={!!fillKey} justLit={justLit} act={act} me={me} />
+          : <JourneyView ctx={ctx} me={me} onYou={openYou} onWeek={monday => setSheet({ kind: 'week', monday })} onWeight={() => setSheet({ kind: 'weight' })} />}
       </div>
+
+      {you && (
+        <div className="you-page">
+          <YouView a={a} name={me} drift={drift} onBack={() => setYou(false)}
+            onRow={row => setSheet({ kind: 'you-edit', row })} onTile={tile => setSheet({ kind: 'you-why', tile })}
+            onDrift={kg => setSheet({ kind: 'you-edit', row: 'weight', start: kg })}
+            onFeedback={() => setSheet({ kind: 'feedback' })} onSignOut={signOut} />
+        </div>
+      )}
 
       <nav className="nav" aria-label="Main">
         <button className={`nav__item ${tab === 'today' ? 'is-on' : ''}`} aria-label="Today" aria-current={tab === 'today' ? 'page' : undefined} onClick={() => { setTab('today') }}>
@@ -569,7 +660,7 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
 
       <div className={`sheets ${closing ? 'is-closing' : ''}`}>{renderSheet()}</div>
 
-      {!tourDone && tourReady && tab === 'today' && !fillKey && !sheet && <Tour steps={tourSteps()} onDone={endTour} />}
+      {!tourDone && tourReady && tab === 'today' && !you && !fillKey && !sheet && <Tour steps={tourSteps()} onDone={endTour} />}
 
       {toast && (
         <div className="toast" role="status" key={toast.id}>

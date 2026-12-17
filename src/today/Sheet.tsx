@@ -85,7 +85,8 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || leaving.current || el.classList.contains('is-typing')) { active = false; return }
       // Dragging inside a text box selects text, it never closes the sheet
-      if ((e.target as Element).closest?.('textarea, input')) { active = false; return }
+      // Nor does turning a setup wheel (the You page asks setup's questions in a sheet)
+      if ((e.target as Element).closest?.('textarea, input, .wheel')) { active = false; return }
       active = (body.current ?? el).scrollTop <= 0
       dragging = false
       y0 = lastY = e.touches[0].clientY; x0 = e.touches[0].clientX; lastT = performance.now(); dy = 0; vel = 0
