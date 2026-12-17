@@ -147,7 +147,12 @@ export function MainButton({ onClick, disabled, children }: { onClick: () => voi
   return <button className="sheet-btn sheet-btn--main" disabled={disabled} onClick={onClick}>{children}</button>
 }
 
-/** Every other choice: a quiet text link */
+/** The other real answer, outlined. At most one per sheet. */
+export function SecondButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return <button className="sheet-btn sheet-btn--second" onClick={onClick}>{children}</button>
+}
+
+/** A way out (Change it, Cancel, Not now): a quiet text link */
 export function QuietLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return <button className="kit-link" onClick={onClick}>{children}</button>
 }

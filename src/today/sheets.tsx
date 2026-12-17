@@ -1,6 +1,6 @@
 /* Every sheet Today and Journey open. Copy follows the Today spec. */
 import { Sheet, SheetHead } from './Sheet'
-import { Chips, MainButton, QuietLink } from './kit'
+import { Chips, MainButton, QuietLink, SecondButton } from './kit'
 import { Art, WaterDrop } from './Art'
 import { DaySquare } from './Week'
 import { catOf } from './food'
@@ -177,7 +177,7 @@ export function WorkoutSheet({ ctx, dayKey, onClose, onDone, onSkip, onExcuse, o
         </div>
       )}
       <MainButton onClick={onDone}>I trained</MainButton>
-      <QuietLink onClick={onSkip}>Skip it today</QuietLink>
+      <SecondButton onClick={onSkip}>Skip it today</SecondButton>
       <QuietLink onClick={onExcuse}>I'm not feeling well</QuietLink>
     </Sheet>
   )
@@ -194,7 +194,7 @@ export function RestSheet({ owed, onClose, onYes }: { owed: { key: string; name:
         line={owed ? `You skipped ${owed.name} on ${dayName(owed.key)}. Today works for it too.` : 'It\'s a rest day. An extra session still counts.'}
       />
       <MainButton onClick={onYes}>Yes, train today</MainButton>
-      <QuietLink onClick={onClose}>No, I'll rest</QuietLink>
+      <SecondButton onClick={onClose}>No, I'll rest</SecondButton>
     </Sheet>
   )
 }
@@ -257,7 +257,7 @@ export function NightSheet({ ctx, dayKey, mealId, onClose, onAte, onDifferent, o
       <Sheet onClose={onClose} label="Did you train?">
         <SheetHead icon={<Art name="barbell" color={ICON.workout} size={40} />} title={last ? 'Did you train yesterday?' : 'Did you train today?'} line={`${name} was planned.`} />
         <MainButton onClick={onTrained}>Yes, I did</MainButton>
-        <QuietLink onClick={onSkipWorkout}>I skipped it</QuietLink>
+        <SecondButton onClick={onSkipWorkout}>I skipped it</SecondButton>
         <QuietLink onClick={onUnwell}>I wasn't feeling well</QuietLink>
         <QuietLink onClick={onLater}>Not now</QuietLink>
       </Sheet>
@@ -272,7 +272,7 @@ export function NightSheet({ ctx, dayKey, mealId, onClose, onAte, onDifferent, o
         title={last ? `Did you have ${lower(m.name)} last night?` : `Did you have ${lower(m.name)}?`}
         line={last ? 'Yesterday closes once you answer.' : left <= 1 ? 'It\'s the last thing left today.' : `Planned for ${fmtTime(m.time)}.`} />
       <MainButton onClick={onAte}>Yes, as planned</MainButton>
-      <QuietLink onClick={onDifferent}>It was different</QuietLink>
+      <SecondButton onClick={onDifferent}>It was different</SecondButton>
       <QuietLink onClick={onSkip}>I skipped it</QuietLink>
       <QuietLink onClick={onLater}>Not now</QuietLink>
     </Sheet>

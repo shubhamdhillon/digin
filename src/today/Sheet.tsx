@@ -3,15 +3,14 @@
   Close it by dragging it down, tapping outside or pressing Escape; it slides away.
   While a sheet is open, edge swipes for back and forward are off.
   With a footer, only the body scrolls: the header and footer stay put.
-  Given the visible area (lib/viewport.ts, while he types), the sheet fills exactly the part of the
-  screen above the keyboard, its footer sitting on the keyboard, and the page behind can't scroll.
+  Given the visible area (lib/viewport.ts, while he types), the sheet sits on the keyboard and is only
+  as tall as its content, up to the visible area; a long list scrolls inside it. The page behind can't scroll.
+  The tap that opened it never taps inside it: clicks in its first moments are ignored (sheetRules.ts).
 */
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useSwipeNav } from '../lib/swipeNav'
 import type { Area } from '../lib/viewport'
-
-/** The gap between the sheet and the edges of the visible area while he types */
-const TYPING_GAP = 8
+import { strayClick, typingBox } from './sheetRules'
 
 export function Sheet({ onClose, children, label, tall = false, header, footer, area, grab = true }: {
   onClose: () => void; children: ReactNode; label: string; tall?: boolean
@@ -24,6 +23,17 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
   close.current = onClose
   const leaving = useRef(false)
   const opened = useRef(performance.now())
+  const layer = useRef<HTMLDivElement>(null)
+
+  // The click from the tap that opened this sheet lands on whatever is under the finger: ignore it.
+  // On the window, in the capture phase, so it's stopped before anything in the sheet (or listening on the document) sees it.
+  useEffect(() => {
+    const guard = (e: MouseEvent) => {
+      if (strayClick(opened.current, performance.now(), !!layer.current?.contains(e.target as Node))) { e.preventDefault(); e.stopPropagation() }
+    }
+    window.addEventListener('click', guard, true)
+    return () => window.removeEventListener('click', guard, true)
+  }, [])
   useSwipeNav({ block: true, dismiss: () => dismiss.current() })
 
   /** Slide away, then close. */
@@ -120,11 +130,10 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
   }, [])
 
   return (
-    <div className="sheet-layer">
-      <button className="sheet-scrim" aria-label="Close" tabIndex={-1} ref={scrim}
-        onClick={() => { if (performance.now() - opened.current > 400) dismiss.current() }} />
+    <div className="sheet-layer" ref={layer}>
+      <button className="sheet-scrim" aria-label="Close" tabIndex={-1} ref={scrim} onClick={() => dismiss.current()} />
       <div className={`sheet ${tall ? 'sheet--tall' : ''} ${footer ? 'sheet--fixed' : ''} ${area ? 'is-typing' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}
-        style={area ? { position: 'fixed', top: area.top + TYPING_GAP, height: area.height - 2 * TYPING_GAP, bottom: 'auto', maxHeight: 'none', transition: 'none' } : undefined}>
+        style={area ? { position: 'fixed', top: 'auto', height: 'auto', ...typingBox(area), transition: 'none' } : undefined}>
         {grab && <div className="sheet__grab" aria-hidden="true" />}
         {header}
         {footer ? <>

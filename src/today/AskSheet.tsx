@@ -19,7 +19,7 @@ import { askNote, askReader, askVerdict, fromMemory, type AskAnswer } from './as
 import { kindOf } from './retry'
 import type { Ctx } from './score'
 import { useVisibleArea } from '../lib/viewport'
-import { FoodRow, MainButton, QuietLine, QuietLink, RowList, SheetHeader, TypingBar } from './kit'
+import { FoodRow, MainButton, QuietLine, QuietLink, RowList, SecondButton, SheetHeader, TypingBar } from './kit'
 import { blur, useOnline } from './kitHooks'
 
 export function AskSheet({ ctx, onClose, onAnswer, onEat }: {
@@ -80,12 +80,12 @@ export function AskSheet({ ctx, onClose, onAnswer, onEat }: {
         {v.cost < 0.1 ? (
           <>
             <MainButton onClick={eat}>I'll eat it</MainButton>
-            <QuietLink onClick={onClose}>I'll skip it</QuietLink>
+            <SecondButton onClick={onClose}>I'll skip it</SecondButton>
           </>
         ) : (
           <>
             <MainButton onClick={onClose}>I'll skip it</MainButton>
-            <QuietLink onClick={eat}>I'll eat it</QuietLink>
+            <SecondButton onClick={eat}>I'll eat it</SecondButton>
           </>
         )}
         <QuietLink onClick={() => setGot(null)}>Change it</QuietLink>
