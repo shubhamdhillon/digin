@@ -1,6 +1,7 @@
+import { useState } from 'react'
 /* Every sheet Today and Journey open. Copy follows the Today spec. */
 import { Sheet, SheetHead } from './Sheet'
-import { Chips, MainButton, NeedsLine, QuietLink, SecondButton } from './kit'
+import { Chips, MainButton, NeedsLine, NumberStep, QuietLine, QuietLink, SecondButton } from './kit'
 import { Art, WaterDrop } from './Art'
 import { DaySquare } from './Week'
 import { catOf } from './food'
@@ -14,6 +15,8 @@ import {
 } from './score'
 import { ICON } from './palette'
 import { SIZES, sizeLabel, waterText } from './water'
+import { clampKg, fmtKg, MAX_KG, MIN_KG, readKg } from './weight'
+import { useVisibleArea } from '../lib/viewport'
 import type { Container } from '../onboarding/answers'
 
 /* ---------- Day sheet ---------- */
@@ -219,6 +222,30 @@ export function WaterSheet({ ml, goal, usual, onClose, onAdd, onRemove }: {
       <SheetHead icon={<WaterDrop level={ml / goal} size={40} />} title="Water" line={`${waterText(ml, goal)} so far.`} />
       <Chips wrap label="Add" items={SIZES.map(s => s.label)} marked={sizeLabel(usual)} onPick={label => onAdd(SIZES.find(s => s.label === label)!.c)} />
       {ml > 0 && <QuietLink onClick={onRemove}>Remove last</QuietLink>}
+    </Sheet>
+  )
+}
+
+/* ---------- Weight ---------- */
+
+/** One weight for a day. start: the number it opens on. last: the latest weight before this week. No verdict on one reading. */
+export function WeightSheet({ title, line, start, last, onClose, onSave }: {
+  title: string; line?: string; start: number
+  last: { kg: number; lastWeek: boolean } | null
+  onClose: () => void; onSave: (kg: number) => void
+}) {
+  const [kg, setKg] = useState<number | null>(clampKg(start))
+  const [shown, setShown] = useState(clampKg(start))
+  const [typing, setTyping] = useState(false)
+  const area = useVisibleArea(typing)
+  return (
+    <Sheet onClose={onClose} label={title} area={area}>
+      <SheetHead title={title} line={line} />
+      <NumberStep value={shown} step={0.1} min={MIN_KG} max={MAX_KG} unit="kg" label="Your weight"
+        read={readKg} show={fmtKg} typing={setTyping}
+        onChange={n => { setKg(n); if (n !== null) setShown(n) }} />
+      {last && <QuietLine>{last.lastWeek ? 'Last week' : 'Last time'} {fmtKg(last.kg)} kg</QuietLine>}
+      <MainButton onClick={() => { if (kg !== null) onSave(kg) }} disabled={kg === null}>Save</MainButton>
     </Sheet>
   )
 }

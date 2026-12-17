@@ -11,7 +11,7 @@ import { TodayView } from '../today/TodayView'
 import { Tour, type TourStep } from '../today/Tour'
 import { JourneyView } from '../today/JourneyView'
 import {
-  DaySheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WorkoutSheet,
+  DaySheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WeightSheet, WorkoutSheet,
 } from '../today/sheets'
 import { ExtrasSheet, type ExtrasActions } from '../today/ExtrasSheet'
 import { AskSheet } from '../today/AskSheet'
@@ -37,6 +37,7 @@ import {
 } from '../today/log'
 import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
+import { fmtKg, lastBefore, latestWeight, weighCard, withWeight } from '../today/weight'
 import { addedText, addWater, fixSizes, forgetLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
 import { ICON, NAV } from '../today/palette'
 
@@ -47,6 +48,7 @@ type SheetState =
   | { kind: 'workout'; key: string }
   | { kind: 'rest'; key: string }
   | { kind: 'water'; key: string }
+  | { kind: 'weight'; due?: 'due' | 'missed' }
   | { kind: 'day'; key: string }
   | { kind: 'week'; monday: string }
   | { kind: 'walk'; key: string }
@@ -401,6 +403,7 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
     exitFill: () => navigate('back', () => setFillKey(null)),
     openJourney: () => navigate('forward', () => setTab('journey')),
     extraOpen: (index: number) => openExtras(viewKey, { index }),
+    weighOpen: () => setSheet({ kind: 'weight', due: weighCard(ctx.j, ctx.today, ctx.a.weighIn ?? 'mon') ?? undefined }),
   }
 
   /* The night question, and the morning after. Only when nothing else is open. */
@@ -506,6 +509,17 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
           }}
           />
       }
+      case 'weight': {
+        const title = sheet.due === 'due' ? 'Weigh-in morning' : sheet.due === 'missed' ? 'Weigh in today' : 'Log weight'
+        return <WeightSheet title={title} line={sheet.due ? 'Before breakfast, after the loo.' : 'Today\'s weight.'}
+          start={latestWeight(j) ?? a.weight} last={lastBefore(j, today)} onClose={close}
+          onSave={kg => {
+            // One weight per date: saving again today replaces it
+            commit(withWeight(jRef.current, today, kg))
+            close()
+            setToast({ id: Date.now(), text: `Saved ${fmtKg(kg)} kg.` })
+          }} />
+      }
       case 'day':
         return <DaySheet ctx={ctx} dayKey={sheet.key} onClose={close}
           onWalk={() => setSheet({ kind: 'walk', key: sheet.key })}
@@ -538,7 +552,7 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
         {tab === 'today' && !fillKey && tourDone && <InstallCard logged={logged} />}
         {tab === 'today'
           ? <TodayView ctx={ctx} viewKey={viewKey} fill={!!fillKey} justLit={justLit} act={act} />
-          : <JourneyView ctx={ctx} onWeek={monday => setSheet({ kind: 'week', monday })} />}
+          : <JourneyView ctx={ctx} onWeek={monday => setSheet({ kind: 'week', monday })} onWeight={() => setSheet({ kind: 'weight' })} />}
       </div>
 
       <nav className="nav" aria-label="Main">

@@ -8,6 +8,7 @@ import { coachOf, dayPlan, DAY_NAME, shortName, type Coach, type DayPlan, type W
 import { addDays, dateOf, daysBetween, dayLog, mondayOf, weekdayOf, type DayLog, type Extra, type Journal } from './log'
 import { catOf } from './food'
 import { counted, mealTotal, readMeal, rowName } from './meal'
+import { trendOf, weightVerdict, type Trend, type WeightVerdict } from './weight'
 
 export type DayState = 'full' | 'part' | 'off' | 'none' | 'open' | 'future' | 'before'
 
@@ -227,18 +228,34 @@ export function evalWeek(ctx: Ctx, monday: string): WeekEval {
 }
 
 /* Journey */
-export interface JourneyEval { planned: string; now: string; late: number; lostExact: number; weeksTotal: number }
+export interface JourneyEval {
+  planned: string
+  /** The finish date. null when the scale has gone flat or the goal is reached. */
+  now: string | null
+  /** Days after the planned date (below 0: earlier). From logs, never below 0. */
+  late: number
+  lostExact: number
+  weeksTotal: number
+  /** Where the date comes from: logs until week 3 and 3 weekly weights, then weigh-ins (see weight.ts) */
+  source: 'logs' | 'weight'
+  weight: WeightVerdict
+  trend: Trend
+}
 
 export function evalJourney(ctx: Ctx): JourneyEval {
   const planned = ctx.coach.plannedFinish && ctx.coach.plannedFinish > ctx.j.start
     ? ctx.coach.plannedFinish : addDays(ctx.j.start, 83)
   let lostExact = 0
   for (let k = ctx.j.start; k < ctx.today; k = addDays(k, 1)) lostExact += evalDay(ctx, k).lost
-  const late = Math.max(0, Math.round(lostExact))
-  return {
-    planned, now: addDays(planned, late), late, lostExact,
-    weeksTotal: Math.ceil((daysBetween(mondayOf(ctx.j.start), planned) + 1) / 7),
+  const weeksTotal = Math.ceil((daysBetween(mondayOf(ctx.j.start), planned) + 1) / 7)
+  const trend = trendOf(ctx.j, ctx.a.weighIn ?? 'mon')
+  const weight = weightVerdict(ctx.a, trend, weekIndex(ctx, mondayOf(ctx.today)))
+  if (weight.kind === 'logs') {
+    const late = Math.max(0, Math.round(lostExact))
+    return { planned, now: addDays(planned, late), late, lostExact, weeksTotal, source: 'logs', weight, trend }
   }
+  const now = weight.kind === 'date' ? weight.finish : null
+  return { planned, now, late: now ? daysBetween(planned, now) : 0, lostExact, weeksTotal, source: 'weight', weight, trend }
 }
 
 /** A planned workout this week that was skipped and not made up yet. */
@@ -391,7 +408,7 @@ export function header(ctx: Ctx): Header {
   }
   // From here: the big line is the week, the small line is always today
   const small = todayLine(ctx)
-  const daysLeft = daysBetween(today, journey.now)
+  const daysLeft = journey.now ? daysBetween(today, journey.now) : -1
   if (daysLeft >= 0 && daysLeft < 7) return { big: 'Last week', small }
   if (week.good >= week.target) return { big: 'Week kept', small }
   return { big: `${week.good} of ${week.target} good days`, small }

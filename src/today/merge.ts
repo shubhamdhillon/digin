@@ -8,7 +8,7 @@
   - Planned meals and the workout hold one answer each: the most recent change wins.
     Un-ticking is a change too. When both copies have the meal as eaten, its rows
     are combined one by one: the newest change to each row wins, removed rows stay removed.
-  - Plan lines' kept calories: the newest wins.
+  - Plan lines' kept calories, and weights by date: the newest wins.
   - Extra food and walks: everything from both devices is kept.
   - Water: each device's ml add up (and the old counts, per device, as before).
     A day's size for its old counts is written once; if two devices wrote different ones, the smaller wins.
@@ -153,6 +153,9 @@ export function stampJournal(prev: Journal, next: Journal, now = Date.now()): Jo
   if (next.itemKcal && next.itemKcal !== prev.itemKcal) {
     out.itemKcal = Object.fromEntries(Object.entries(next.itemKcal).map(([k, v]) => [k, stampOne(prev.itemKcal?.[k], v, now)]))
   }
+  if (next.weights && next.weights !== prev.weights) {
+    out.weights = Object.fromEntries(Object.entries(next.weights).map(([k, v]) => [k, stampOne(prev.weights?.[k], v, now)]))
+  }
   if (next.foods && next.foods !== prev.foods) {
     out.foods = Object.fromEntries(Object.entries(next.foods).map(([k, v]) => [k, stampOne(prev.foods?.[k], v, now)]))
   }
@@ -263,5 +266,11 @@ export function mergeJournal(mine: Journal, theirs: unknown): Journal {
     if (v) foods[k] = v
   }
   if (filled(foods)) out.foods = foods
+  const weights: NonNullable<Journal['weights']> = {}
+  for (const k of new Set([...Object.keys(mine.weights ?? {}), ...Object.keys(theirs.weights ?? {})])) {
+    const v = pick(mine.weights?.[k], theirs.weights?.[k], undefined)
+    if (v) weights[k] = v
+  }
+  if (filled(weights)) out.weights = weights
   return out
 }

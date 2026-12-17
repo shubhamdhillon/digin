@@ -71,6 +71,15 @@
   .sq--sm .sq__dash { width: 6px; height: 2px; }
 
   /* Filling in yesterday */
+  /* The weigh-in card on Today: a card with a title, a line and a chevron */
+  .weighcard {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%;
+    margin-top: var(--space-4); padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg);
+    background: var(--card); color: var(--text-muted); text-align: left;
+  }
+  .weighcard:active { opacity: 0.8; }
+  .weighcard__title { display: block; font-size: var(--size-17); font-weight: var(--weight-black); color: var(--text); }
+  .weighcard__line { display: block; font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--text-muted); margin-top: 2px; }
   .fillcard {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
     background: var(--card); border-radius: 26px; padding: 20px 18px;
@@ -289,6 +298,19 @@
   .jhero { background: var(--card); border-radius: 26px; padding: 22px 20px; }
   .jhero__label { font-size: 14px; font-weight: 800; color: var(--hint); margin-top: 12px; }
   .jhero__date { font-size: 40px; font-weight: 900; letter-spacing: -0.02em; line-height: 1.05; }
+  /* The finish date's source, and what shows in place of a date */
+  .jhero__source { font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--hint); margin-top: var(--space-3); }
+  .jhero__reached { font-size: var(--size-28); font-weight: var(--weight-black); line-height: 1.15; margin-top: var(--space-3); }
+  .jhero__flat { font-size: var(--size-16); font-weight: var(--weight-bold); color: var(--text-muted); line-height: 1.4; margin-top: var(--space-3); }
+
+  /* Journey's weight: start, now, goal, and the weekly line */
+  .jweight__nums { display: flex; gap: var(--space-3); padding: 0 var(--space-1); }
+  .jweight__nums span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .jweight__nums em { font-style: normal; font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--hint); }
+  .jweight__nums b { font-size: var(--size-18); font-weight: var(--weight-black); color: var(--text); font-variant-numeric: tabular-nums; }
+  .jweight__line { display: block; width: 100%; height: 64px; margin: var(--space-4) 0 var(--space-1); }
+  .jweight__line path { stroke: var(--action); }
+  .jweight__line circle { fill: var(--text-muted); }
   .jhero__late { font-size: 15px; font-weight: 800; color: var(--late); margin-top: 6px; }
   .jhero__ontime { font-size: 15px; font-weight: 800; color: var(--label); margin-top: 6px; }
   .jhero__planned { font-size: 14px; font-weight: 700; color: var(--hint); margin-top: 2px; }
