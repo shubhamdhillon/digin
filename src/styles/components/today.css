@@ -332,9 +332,7 @@
     .tour__ring { transition: none; }
     .tile:active, .sq, .drop-water { transition: none; }
   }
-}
 
-.nowrap { white-space: nowrap; 
   /* ---------- You ---------- */
   /* The round button with his initial, on Today's date line and Journey's title line */
   .today__top, .journey__top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
@@ -406,3 +404,5 @@
   /* Journey's goal: how many kg are left */
   .jweight__nums small { font-size: var(--size-12); font-weight: var(--weight-bold); color: var(--text-muted); }
 }
+
+.nowrap { white-space: nowrap; }
