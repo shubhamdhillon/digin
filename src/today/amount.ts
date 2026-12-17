@@ -26,15 +26,6 @@ export function countOf(text: string): Count | null {
   return { n, rest }
 }
 
-/** One of a thing: the word right after the number loses its plural ending.
-    "es" after s, sh, ch or x ("glasses" → "glass"), otherwise "s" ("rotis" → "roti").
-    A word ending in "ss" is already one ("glass"). Nothing else is handled. */
-export function oneOf(rest: string): string {
-  const [word, ...more] = rest.split(' ')
-  const one = /(s|sh|ch|x)es$/i.test(word) ? word.slice(0, -2) : /[^s]s$/i.test(word) ? word.slice(0, -1) : word
-  return [one, ...more].join(' ')
-}
-
 /** The same words with another count */
 export function withCount(text: string, n: number): string {
   const c = countOf(text)
@@ -58,6 +49,16 @@ export const whole = (n: number) => Math.floor(n + 0.5)
 
 /** The number for a different amount: per one (a count) times the count, or per portion times the portion */
 export const scaled = (unit: number, x: number) => whole(unit * x)
+
+/* ---------- His own number, typed with the words ---------- */
+
+/** "protein bar 210 cal", "chai 90 kcal", "1 bar 210cal", "dal 150 calories": the words, and his number.
+    Only a number right before cal, kcal or calories at the very end counts ("100 g paneer" is not one). */
+export function ownKcal(text: string): { words: string; kcal: number } | null {
+  const m = /^(.*?)[\s,·:-]*\b(\d{1,5})\s*(?:kcal|cals?|calories)\.?\s*$/i.exec(text.trim())
+  if (!m) return null
+  return { words: m[1].trim(), kcal: Number(m[2]) }
+}
 
 /* ---------- The same food, however he writes it ---------- */
 

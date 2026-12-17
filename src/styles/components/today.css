@@ -223,7 +223,7 @@
   .sheet {
     position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom));
     max-height: calc(100% - 60px); overflow-y: auto; outline: none;
-    background: #1A191E; border-radius: 30px; padding: 12px 20px 20px;
+    background: var(--sheet); border-radius: 30px; padding: 12px 20px 20px;
     animation: sheet-up 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .sheet--tall { top: 90px; }

@@ -13,12 +13,12 @@
 */
 import { useSyncExternalStore } from 'react'
 import { handOff, loadVoice, dropVoice, readFood, type FoodInput, type FoodRead } from '../lib/readFood'
-import { readWithRetries, RETRY_WAITS } from './retry'
+import { readWithRetries } from './retry'
 import { addDays, dateOf, todayKey, type MealItem } from './log'
 import { rowsFromRead } from './meal'
 
-/** A row open for changing: his words, and the number when he set it himself. */
-export interface Editing { id: string; text: string; kcal?: number; own?: boolean }
+/** A row open for changing in the meal sheet's field: its words as he's typing them */
+export interface Editing { id: string; text: string }
 
 export interface Draft {
   rows?: MealItem[]      // missing on a logged meal: its rows are in the log
@@ -120,7 +120,7 @@ export const onLearn = (fn: ((rows: MealItem[]) => void) | null) => { learner = 
 
 const sleep = (ms: number) => new Promise<void>(res => window.setTimeout(res, ms))
 const online = () => new Promise<void>(res => {
-  if (navigator.onLine) { window.setTimeout(res, RETRY_WAITS[0]); return }   // said offline but isn't: look again shortly
+  if (navigator.onLine) { window.setTimeout(res, 3000); return }   // said offline but isn't: look again shortly
   window.addEventListener('online', () => res(), { once: true })
 })
 

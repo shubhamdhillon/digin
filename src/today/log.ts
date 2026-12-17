@@ -38,7 +38,6 @@ export interface MealItem {
   x?: number              // the amount he chose, as a factor of the words that were read (or of the plan line)
   unit?: number           // the number at x = 1, so changing the amount never compounds rounding
   ofLine?: true           // his version made with the amount control: its number is the plan line's, times x
-  said?: string           // his words after the number, as he typed them, while the stepper shows 1 (so stepping up brings them back)
   t?: number              // last change, so two devices merge row by row
 }
 /* t is when the entry was last changed (ms since 1970), id tells the same entry

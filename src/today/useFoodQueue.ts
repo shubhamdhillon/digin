@@ -168,7 +168,7 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
           slots.current.delete(w.id); return
         }
         // Offline isn't a real try: look again shortly (and at once when the phone is back)
-        if (step.do === 'online') { slot.next = Date.now() + RETRY_WAITS[0]; slot.busy = false; return }
+        if (step.do === 'online') { slot.next = Date.now() + 3000; slot.busy = false; return }
         slot.tries = step.tries
         apply(w.id, n => ({ ...n, pending: { ...n.pending!, tries: slot.tries } }))   // counted, so a reload doesn't start over
         slot.next = Date.now() + step.wait

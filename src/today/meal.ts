@@ -20,7 +20,7 @@
 import type { FoodCat, ItemKcal, Journal, MealItem, MealLog } from './log'
 import type { MealPlan } from './plan'
 import { newId } from './merge'
-import { countOf, oneOf, portionNote, scaled } from './amount'
+import { countOf, portionNote, scaled } from './amount'
 
 /* ---------- Rows ---------- */
 
@@ -37,7 +37,7 @@ const cap = (t: string) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
     A version of a plan line made with the amount control reads like the line. */
 export function rowName(r: MealItem): string {
   if (r.plan || r.ofLine) return splitItem(r.text).name
-  return cap(r.text.trim()) || r.name || 'Voice note'
+  return cap(r.text.trim()) || r.name || (r.pending?.voice ? 'Voice note' : 'Food')
 }
 /** The line under the name: a plan line's amount, and a portion other than one */
 export function rowAmount(r: MealItem): string | undefined {
@@ -117,34 +117,20 @@ export function setAmount(rows: MealItem[], id: string, amount: number, now = Da
     const c = countOf(line.text)
     const x = c ? amount / c.n : amount
     if (x === 1) return putBack(rows, line.id)
-    // Down to 1: the plural ending goes. The line's own words are always there to go back to
-    const text = c ? `${amount} ${amount === 1 && c.n > 1 ? oneOf(c.rest) : c.rest}` : line.text
+    const text = c ? `${amount} ${c.rest}` : line.text
     const version: MealItem = { id: r.ofLine ? r.id : newId(), text, for: line.id, ofLine: true, x }
     const without = rows.filter(v => v.for !== line.id || v.id === version.id)
     if (r.ofLine) return without.map(v => (v.id === r.id ? version : v))
     return without.flatMap(v => (v.id === line.id ? [{ ...bareRow(v), struck: line.struck ?? now }, version] : [v]))
   }
   const c = countOf(r.text)
-  const next: MealItem = c ? { ...r, text: `${amount} ${countWords(r, c, amount)}` } : { ...r, x: amount === 1 ? undefined : amount }
-  if (c) {
-    // Down to 1 from more: his words are kept, to come back when he steps up again
-    if (amount === 1 && c.n > 1) next.said = r.said ?? c.rest
-    else if (amount > 1) delete next.said
-  }
+  const next: MealItem = c ? { ...r, text: `${amount} ${c.rest}` } : { ...r, x: amount === 1 ? undefined : amount }
   if (!c && next.x === undefined) delete next.x
   // The number for one (or one portion): kept, or worked out from the number it has now.
   // Not known yet: it follows the amount when it arrives (rowsFromRead).
   if (next.unit === undefined && r.kcal !== undefined) next.unit = r.kcal / (c ? c.n : (r.x ?? 1))
   if (next.unit !== undefined) next.kcal = scaled(next.unit, amount)
   return rows.map(x => (x.id === id ? next : x))
-}
-
-/** The words after the number for a new count. Down to 1: without the plural ending.
-    Up from 1: the words he typed (if he typed "1 roti", "roti" stays). */
-function countWords(r: MealItem, c: { n: number; rest: string }, amount: number): string {
-  if (amount === 1 && c.n > 1) return oneOf(c.rest)
-  if (c.n === 1 && amount > 1) return r.said ?? c.rest
-  return c.rest
 }
 
 /** The amount a row shows: its count, or its portion (a plan line's version: the portion of the line) */
@@ -292,13 +278,15 @@ export const QUIET_MS = 1000
 
 /** A row's second line: his offline food waits for the internet, his food that couldn't be read
     needs calories, a slow read says he can log now, and otherwise the amount. */
-export function rowNote(r: MealItem, online: boolean, now = Date.now()): { text: string; tone?: 'needs' | 'wait' } | null {
+export function rowNote(r: MealItem, online: boolean, now = Date.now()): { text: string; tone?: 'needs' | 'wait' | 'quiet' } | null {
   const s = rowState(r)
   if (!r.plan && s === 'needs') return { text: 'Needs calories', tone: 'needs' }
   if (r.pending && !r.pending.stuck && !online) return { text: 'Waiting for internet', tone: 'wait' }
   if (!r.plan && r.pending && !r.pending.stuck && now - r.pending.since >= SLOW_MS) return { text: 'Taking longer. You can log now.', tone: 'wait' }
   const amount = rowAmount(r)
-  return amount ? { text: amount } : null
+  if (amount) return { text: amount }
+  // One send with several foods: their names, quietly
+  return r.parts && r.parts.length > 1 ? { text: r.parts.map(p => p.name).join(', '), tone: 'quiet' } : null
 }
 
 /** Whether the row's spinner shows yet: only after the first second of a read */
@@ -353,6 +341,28 @@ export function linkStruck(j: Journal, v: Pick<MealView, 'rows' | 'planOff'>): {
   })
   return { j: next, rows }
 }
+
+/** "Something else" (old drafts and logs, and the night question) is shown as every plan line crossed out. */
+export function struckAll(v: Pick<MealView, 'rows' | 'planOff'>, now = Date.now()): Pick<MealView, 'rows' | 'planOff'> {
+  if (!v.planOff) return v
+  return { rows: v.rows.map(r => (r.plan && !r.struck ? { ...r, struck: now } : r)), planOff: false }
+}
+
+/** Every plan line crossed out and nothing added: there's nothing to log */
+export const nothingToLog = (v: Pick<MealView, 'rows' | 'planOff'>) => {
+  const planned = v.planOff ? [] : v.rows.filter(r => r.plan)
+  return !v.rows.some(r => !r.plan) && (v.planOff || (planned.length > 0 && planned.every(r => r.struck)))
+}
+
+/** The main button: what it does, and the total inside it */
+export function mainLabel(v: MealView, t: Total): string {
+  if (nothingToLog(v)) return 'Nothing to log'
+  const what = changed(v) ? 'Log with changes' : 'Ate this'
+  return `${what} · ${fmtKcal(t)} cal${t.calculating > 0 ? ' so far' : ''}`
+}
+
+/** The line above the main button while food needs calories */
+export const needsHint = (n: number) => `${needsLine(n)}. ${n === 1 ? 'Tap it' : 'Tap them'} to add them.`
 
 /** Has anything changed from the plan? */
 export const changed = (v: Pick<MealView, 'rows' | 'planOff'>) => v.planOff || v.rows.some(r => !r.plan || r.struck)

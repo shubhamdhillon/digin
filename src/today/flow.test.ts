@@ -89,34 +89,13 @@ describe('amount, with no AI', () => {
     expect(withCount('3 whole eggs', 4)).toBe('4 whole eggs')
   })
 
-  test('count stepper on his own food: the words and number change, from the number for one', () => {
+  test('a new count on his own food: the number scales from the number for one', () => {
     const r = rowsFromRead({ id: 'a', text: '2 rotis', pending: { id: 'x', since: 0 } }, { cat: 'home', kcal: 240, items: [{ name: 'Roti', kcal: 240 }] })[0]
     expect(amountOf(r)).toEqual({ count: 2 })
     const three = setAmount([r], 'a', 3)[0]
     expect(three).toMatchObject({ text: '3 rotis', kcal: 360 })
     const one = setAmount([three], 'a', 1)[0]
-    expect(one).toMatchObject({ text: '1 roti', kcal: 120 })
-  })
-
-  test('down to 1: "2 rotis" → "1 roti"', () => {
-    expect(setAmount([{ id: 'a', text: '2 rotis', kcal: 240 }], 'a', 1)[0].text).toBe('1 roti')
-  })
-
-  test('down to 1: "2 glasses" → "1 glass" ("es" after s, sh, ch or x)', () => {
-    expect(setAmount([{ id: 'a', text: '2 glasses of milk', kcal: 300 }], 'a', 1)[0].text).toBe('1 glass of milk')
-    expect(setAmount([{ id: 'a', text: '3 peaches', kcal: 150 }], 'a', 1)[0].text).toBe('1 peach')
-  })
-
-  test('back up from 1: his exact words return, "2 rotis" stays "2 rotis"', () => {
-    const one = setAmount([{ id: 'a', text: '2 rotis', kcal: 240 }], 'a', 1)
-    const two = setAmount(one, 'a', 2)[0]
-    expect(two.text).toBe('2 rotis')
-    expect(two.said).toBeUndefined()
-    expect(setAmount(setAmount(one, 'a', 3), 'a', 1)[0].text).toBe('1 roti')
-  })
-
-  test('he typed "1 roti": stepping up keeps "roti"', () => {
-    expect(setAmount([{ id: 'a', text: '1 roti', kcal: 120 }], 'a', 2)[0].text).toBe('2 roti')
+    expect(one).toMatchObject({ text: '1 rotis', kcal: 120 })
   })
 
   test('portion choices: the number scales from one portion, and the second line says so', () => {
