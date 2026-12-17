@@ -15,7 +15,7 @@
   Calm and quick: a read shows nothing for its first second, then a spinner; he never waits to log;
   a removed row can be brought back for 5 seconds; closing the sheet keeps the draft.
 */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Sheet } from './Sheet'
 import { Art } from './Art'
 import { MEAL_COLOR, fmtTime } from './plan'
@@ -30,6 +30,8 @@ import {
 import { addFood, changeWords, type Change } from './edit'
 import { suggest } from './foods'
 import { useVisibleArea } from '../lib/viewport'
+import { AddRow, FoodRow, MainButton, NeedsLine, QuietLink, RowList, SheetHeader, TypingBar, type RowStatus } from './kit'
+import { blur, useOnline, useRemoved, useTapAway, withRemoved } from './kitHooks'
 
 type Rows = Pick<MealView, 'rows' | 'planOff'>
 
@@ -49,48 +51,6 @@ export interface MealActions {
   /** The logged meal as it is right now */
   current: () => Rows | null
 }
-
-/** Whether the phone is online, kept up to date. */
-function useOnline(): boolean {
-  const [on, setOn] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false)
-  useEffect(() => {
-    const up = () => setOn(true), down = () => setOn(false)
-    window.addEventListener('online', up); window.addEventListener('offline', down)
-    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
-  }, [])
-  return on
-}
-
-/** The one text field: wraps and grows, opens with the cursor at the end. Enter finishes it. */
-function Grow({ value, onChange, onEnter, placeholder, label }: {
-  value: string; onChange: (v: string) => void; onEnter: () => void; placeholder?: string; label: string
-}) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
-  }, [value])
-  // Focused in the same tap that opened it, so iPhone brings up the keyboard
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.focus({ preventScroll: true })
-    el.setSelectionRange(el.value.length, el.value.length)
-  }, [])
-  return (
-    <textarea ref={ref} className="mls-bar__text" rows={1} value={value} placeholder={placeholder} aria-label={label}
-      enterKeyHint={placeholder ? 'send' : 'done'} autoCapitalize="sentences"
-      onChange={ev => onChange(ev.target.value.replace(/\n/g, ' '))}
-      onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); onEnter() } }} />
-  )
-}
-
-const UNDO_MS = 5000
-
-/** A removed row, kept for Undo: where it was in the list, and on screen */
-interface Gone extends Removed { pos: number }
 
 export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }: {
   ctx: Ctx; who: string; dayKey: string; mealId: string; startElse?: boolean; onClose: () => void; act: MealActions
@@ -144,12 +104,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   const startRead = (r: MealItem) => { if (!logged && r.pending) readRow(who, r) }
 
   /* Removed, with Undo for 5 seconds */
-  const [gone, setGone] = useState<Gone | null>(null)
-  useEffect(() => {
-    if (!gone) return
-    const t = window.setTimeout(() => setGone(cur => (cur === gone ? null : cur)), UNDO_MS)
-    return () => window.clearTimeout(t)
-  }, [gone])
+  const [gone, setGone] = useRemoved<Removed>()
 
   /** Saves what the words did: rows, reads to start or stop, the line's number, his own number, Undo */
   function apply(c: Change, patch: Partial<Draft> = {}, pos = -1) {
@@ -158,7 +113,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
     if (c.read) startRead(c.read)
     if (c.line && !logged && counted({ rows: c.rows, planOff: false }).struck.some(x => x.text === c.line!.text)) act.askKcal(c.line.text)
     if (c.learn) act.learn([c.learn])
-    if (c.gone) setGone({ ...c.gone, pos })
+    if (c.gone) setGone({ item: c.gone, pos })
   }
   const posOf = (id: string) => shown.findIndex(x => x.id === id)
 
@@ -179,24 +134,11 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
       if (d.typing.trim()) add(d.typing.trim(), false)
       else setDraft({ typing: undefined })
     }
-    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    blur()
   }
 
-  // While the field is open, the first tap anywhere outside it (the list, the dimmed background)
-  // saves and closes the field only. It never opens another row or closes the sheet.
-  const close = useRef(closeBar)
-  close.current = closeBar
-  useEffect(() => {
-    if (!barOpen) return
-    const away = (ev: Event) => {
-      const t = ev.target as Element | null
-      if (t?.closest?.('[data-bar]')) return
-      ev.preventDefault(); ev.stopPropagation()
-      close.current()
-    }
-    document.addEventListener('click', away, true)
-    return () => document.removeEventListener('click', away, true)
-  }, [barOpen])
+  // While the field is open, the first tap anywhere outside it saves and closes the field only
+  useTapAway(barOpen, closeBar)
 
   // "Something else" from the night question: every plan line crossed out, and Add item open
   const started = useRef(false)
@@ -236,8 +178,8 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   }
   const undoRemove = () => {
     if (!gone) return
-    commit(restoreRow(fresh().rows, gone))
-    startRead(gone.row)
+    commit(restoreRow(fresh().rows, gone.item))
+    startRead(gone.item.row)
     setGone(null)
   }
   /** Opens the field on a row: its words, and his own number written the way he'd type it */
@@ -256,7 +198,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
       readRow(who, again)
     }
     setDraft({ edit: undefined })
-    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    blur()
   }
 
   const shown = inPlace(rows, false)
@@ -272,122 +214,67 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   // The meal's number: nothing when there's nothing to log; "Calculating" while it depends on a read that has
   // run past its first quiet second; otherwise the number (food that needs calories counts as nothing until he
   // adds it). A number that comes within that second just appears, fading in.
-  const number = nothing ? null
-    : busy ? <span className="mls-head__kcal is-busy"><i className="mls-spin" />Calculating</span>
-    : <span key={fmtKcal(total)} className="mls-head__kcal is-in">{fmtKcal(total)} cal</span>
+  const number = nothing ? null : busy ? { busy: true as const } : { text: `${fmtKcal(total)} cal` }
 
-  const status = (r: MealItem) => {
+  const status = (r: MealItem): RowStatus => {
     if (r.plan) return null   // plan lines show no number
     const s = waitsOnLine(rows, r, now) ? 'calculating' : rowState(r, now)
-    if (s === 'needs') return <WarnIcon />
+    if (s === 'needs') return 'needs'
     // Offline: no spinner and no mark; the second line says it's waiting for the internet
     // His version waits with its line, so its number and the total appear together
-    if (s === 'calculating') return online && (spinning(r, now) || lineSpinning(r)) ? <span className="mls-spin" role="img" aria-label="Calculating calories" /> : null
+    if (s === 'calculating') return online && (spinning(r, now) || lineSpinning(r)) ? 'spin' : null
     if (r.kcal === undefined) return null
-    return <span className="mls-num">{r.own ? '' : '~'}{r.kcal.toLocaleString('en-IN')}</span>
+    return { kcal: r.kcal, own: r.own }
   }
 
-  const renderRow = (r: MealItem) => {
+  const list = withRemoved(shown.map(r => {
     const struck = !!r.struck
-    const note = rowNote(r, online, now)
-    const cls = ['mls-row', struck && 'is-struck', edit?.id === r.id && 'is-editing', edit && edit.id !== r.id && 'is-dim'].filter(Boolean).join(' ')
     return (
-      <div key={r.id} className={cls} data-row={r.id}>
-        <button type="button" className="mls-row__main" disabled={struck} onClick={() => open(r)}>
-          <b>{!r.plan && <i className="mls-dot" aria-label="Added" />}{rowName(r)}</b>
-          {note && <span className={note.tone ? `is-${note.tone}` : undefined}>{note.text}</span>}
-        </button>
-        {status(r)}
-        {r.plan && struck
-          ? <button type="button" className="mls-icon" aria-label={`Put ${rowName(r)} back`} onClick={() => unstrike(r.id)}><BackIcon /></button>
-          : <button type="button" className="mls-icon" aria-label={r.plan ? `Cross out ${rowName(r)}` : `Remove ${rowName(r)}`} onClick={() => (r.plan ? strike(r) : remove(r))}><CrossIcon /></button>}
-      </div>
+      <FoodRow key={r.id} id={r.id} name={rowName(r)} note={rowNote(r, online, now)} status={status(r)}
+        added={!r.plan} struck={struck} editing={edit?.id === r.id} dim={!!edit && edit.id !== r.id} onOpen={() => open(r)}
+        action={r.plan && struck
+          ? { kind: 'back', label: `Put ${rowName(r)} back`, onClick: () => unstrike(r.id) }
+          : { kind: 'cross', label: r.plan ? `Cross out ${rowName(r)}` : `Remove ${rowName(r)}`, onClick: () => (r.plan ? strike(r) : remove(r)) }} />
     )
-  }
-  const list = shown.map(renderRow)
-  if (gone) {
-    list.splice(Math.max(0, Math.min(gone.pos < 0 ? list.length : gone.pos, list.length)), 0, (
-      <div key={`gone-${gone.row.id}`} className="mls-row mls-row--gone" role="status">
-        <span>Removed</span>
-        <button type="button" className="mls-undo" onClick={undoRemove}>Undo</button>
-      </div>
-    ))
-  }
+  }), gone, gone?.item.row.id ?? '', undoRemove)
 
   const needsHere = !!editing && rowState(editing) === 'needs'
-  const bar = (
-    <div className="mls-bar" data-bar key={edit?.id ?? 'add'}>
-      {needsHere && (
-        <p className="mls-bar__note">
-          Calories not found. Add them at the end, like 210 cal.
-          {editing!.pending && (!!editing!.text.trim() || !!editing!.pending.voice) && <> <button type="button" onClick={() => retry(editing!)}>Try again</button></>}
-        </p>
-      )}
-      {hints.length > 0 && (
-        <div className="mls-hints" role="list" aria-label="Suggestions">
-          {hints.map(f => <button key={f.words} type="button" role="listitem" className="mls-hint" onClick={() => add(f.words, true)}>{f.words}</button>)}
-        </div>
-      )}
-      <div className="mls-bar__row">
-        {edit
-          ? <Grow value={edit.text} label="What you had" onChange={v => setDraft({ edit: { ...edit, text: v } })} onEnter={closeBar} />
-          : <Grow value={typing ?? ''} placeholder="Add food" label="Add food" onChange={v => setDraft({ typing: v })} onEnter={() => { const w = (typing ?? '').trim(); if (w) add(w, true) }} />}
-        {edit
-          ? <button type="button" className="mls-send" aria-label="Save" onClick={closeBar}><TickIcon /></button>
-          : <button type="button" className="mls-send" aria-label="Add" disabled={!typing?.trim()} onClick={() => { const w = (typing ?? '').trim(); if (w) add(w, true) }}><SendIcon /></button>}
-      </div>
-    </div>
-  )
+  const canRetry = needsHere && !!editing!.pending && (!!editing!.text.trim() || !!editing!.pending.voice)
+  const addTyped = () => { const w = (typing ?? '').trim(); if (w) add(w, true) }
+  const bar = edit
+    ? <TypingBar key={edit.id} id={edit.id} kind="edit" value={edit.text} label="What you had"
+        onChange={v => setDraft({ edit: { ...edit, text: v } })} onSubmit={closeBar}
+        note={needsHere ? <>Calories not found. Add them at the end, like 210 cal.{canRetry && <> <button type="button" onClick={() => retry(editing!)}>Try again</button></>}</> : undefined} />
+    : <TypingBar key="add" id="add" kind="add" value={typing ?? ''} placeholder="Add food" label="Add food"
+        onChange={v => setDraft({ typing: v })} onSubmit={addTyped}
+        chips={hints.map(f => f.words)} onChip={w => add(w, true)} />
 
   const footer = barOpen ? bar : (
     <>
-      {total.needs > 0 && <p className="mls-hint-line"><i className="mls-needs" />{needsHint(total.needs)}</p>}
+      {total.needs > 0 && <NeedsLine text={needsHint(total.needs)} />}
       {logged ? (
         <>
-          <button className="sheet-btn sheet-btn--main" onClick={onClose}>Done</button>
-          <button className="mls-link" onClick={act.undo}>Undo this log</button>
+          <MainButton onClick={onClose}>Done</MainButton>
+          <QuietLink onClick={act.undo}>Undo this log</QuietLink>
         </>
       ) : (
         <>
           {/* Never off for a read: it logs the rows on screen, and numbers still coming fill in by themselves */}
-          <button className="sheet-btn sheet-btn--main" disabled={!logged && nothing}
-            onClick={() => { const v = fresh(); act.log(v, !changed(v)) }}>{mainLabel(view)}</button>
-          <button className="mls-link" onClick={act.skip}>Skipped it</button>
+          <MainButton disabled={nothing} onClick={() => { const v = fresh(); act.log(v, !changed(v)) }}>{mainLabel(view)}</MainButton>
+          <QuietLink onClick={act.skip}>Skipped it</QuietLink>
         </>
       )}
     </>
   )
 
-  const header = (
-    <div className="mls-head">
-      <Art name={m.icon} color={MEAL_COLOR[m.icon]} size={22} />
-      <h2 className="mls-head__title">{m.name}</h2>
-      {number}
-      {head && <p className="mls-head__line">{head}</p>}
-    </div>
-  )
+  const header = <SheetHeader icon={<Art name={m.icon} color={MEAL_COLOR[m.icon]} size={22} />} title={m.name} number={number} line={head} />
 
   return (
     <Sheet onClose={onClose} label={m.name} header={header} footer={footer} area={area} grab={!barOpen}>
-      <div className="mls-list">
+      <RowList>
         {list}
-        {typing === undefined && (
-          <button type="button" className="mls-row mls-row--action" onClick={() => setDraft({ typing: '', edit: undefined })}><PlusIcon />Add item</button>
-        )}
-      </div>
+        {typing === undefined && <AddRow label="Add item" onClick={() => setDraft({ typing: '', edit: undefined })} />}
+      </RowList>
     </Sheet>
   )
 }
-
-/* Small line icons, drawn in the text colour */
-const svg = (d: React.ReactNode, size = 18) => (
-  <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
-)
-const CrossIcon = () => svg(<path d="M7 7l10 10M17 7 7 17" />, 16)
-const BackIcon = () => svg(<><path d="M5 12a7 7 0 1 0 2.05-4.95" /><path d="M5 4v4h4" /></>, 16)
-const PlusIcon = () => svg(<path d="M12 5v14M5 12h14" />)
-const TickIcon = () => svg(<path d="M5 12.5l4.5 4.5L19 7.5" />)
-const SendIcon = () => svg(<path d="M12 19V5M6 11l6-6 6 6" />, 20)
-const WarnIcon = () => (
-  <span className="mls-warn" role="img" aria-label="Needs calories">{svg(<><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></>, 20)}</span>
-)

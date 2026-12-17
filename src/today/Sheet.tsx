@@ -59,7 +59,7 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
     const root = document.documentElement
     const was = [root.style.overflow, document.body.style.overflow]
     root.style.overflow = 'hidden'; document.body.style.overflow = 'hidden'
-    const hold = (e: TouchEvent) => { if (!(e.target as Element).closest?.('.sheet__body, textarea, .mls-hints')) e.preventDefault() }
+    const hold = (e: TouchEvent) => { if (!(e.target as Element).closest?.('.sheet__body, textarea, .kit-hints')) e.preventDefault() }
     document.addEventListener('touchmove', hold, { passive: false })
     return () => {
       root.style.overflow = was[0]; document.body.style.overflow = was[1]

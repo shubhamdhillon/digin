@@ -1,0 +1,169 @@
+/*
+  The sheet kit: the pieces every sheet is built from, once. The meal sheet set the rules.
+  - SheetHeader: icon, title, and the number on the right (or "Calculating"), with a quiet line under it.
+  - FoodRow and RemovedRow: rows straight on the sheet, with the dot, cross or arrow, spinner, number or mark.
+  - TypingBar: the one field, on top of the keyboard, with outlined suggestion chips and a note line above it.
+  - MainButton and QuietLink: one filled button per sheet; every other choice is a quiet text link.
+  The behaviour behind them (useOnline, useTapAway, useRemoved, withRemoved) is in kitHooks.tsx.
+  Styles in styles/components/kit.css.
+*/
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+
+/* ---------- Header ---------- */
+
+/** The number on the right of the title: nothing, "Calculating" with the spinner, or the number fading in */
+export type HeadNumber = null | { busy: true } | { text: string }
+
+export function SheetHeader({ icon, title, number, line }: { icon?: ReactNode; title: string; number?: HeadNumber; line?: string }) {
+  return (
+    <div className="kit-head">
+      {icon}
+      <h2 className="kit-head__title">{title}</h2>
+      {number && ('busy' in number
+        ? <span className="kit-head__kcal is-busy"><i className="kit-spin" />Calculating</span>
+        : <span key={number.text} className="kit-head__kcal is-in">{number.text}</span>)}
+      {line && <p className="kit-head__line">{line}</p>}
+    </div>
+  )
+}
+
+/* ---------- Rows ---------- */
+
+/** What sits right of a row's words: nothing, the spinner, the mark, or the number */
+export type RowStatus = null | 'spin' | 'needs' | { kcal: number; own?: boolean }
+
+export function FoodRow({ id, name, note, status, added, struck, editing, dim, onOpen, action }: {
+  id: string; name: string; note?: { text: string; tone?: string } | null; status: RowStatus
+  added?: boolean; struck?: boolean; editing?: boolean; dim?: boolean
+  onOpen: () => void
+  /** The cross removes (or crosses out); the arrow puts a crossed-out line back */
+  action: { kind: 'cross' | 'back'; label: string; onClick: () => void }
+}) {
+  const cls = ['kit-row', struck && 'is-struck', editing && 'is-editing', dim && 'is-dim'].filter(Boolean).join(' ')
+  return (
+    <div className={cls} data-row={id}>
+      <button type="button" className="kit-row__main" disabled={struck} onClick={onOpen}>
+        <b>{added && <i className="kit-dot" aria-label="Added" />}{name}</b>
+        {note && <span className={note.tone ? `is-${note.tone}` : undefined}>{note.text}</span>}
+      </button>
+      {status === 'spin' ? <span className="kit-spin" role="img" aria-label="Calculating calories" />
+        : status === 'needs' ? <WarnIcon />
+        : status ? <span className="kit-num">{status.own ? '' : '~'}{status.kcal.toLocaleString('en-IN')}</span>
+        : null}
+      <button type="button" className="kit-icon" aria-label={action.label} onClick={action.onClick}>
+        {action.kind === 'back' ? <BackIcon /> : <CrossIcon />}
+      </button>
+    </div>
+  )
+}
+
+export function RemovedRow({ onUndo }: { onUndo: () => void }) {
+  return (
+    <div className="kit-row kit-row--gone" role="status">
+      <span>Removed</span>
+      <button type="button" className="kit-undo" onClick={onUndo}>Undo</button>
+    </div>
+  )
+}
+
+/** The last row of a list: Add item, Add food… in the accent colour */
+export function AddRow({ label, onClick }: { label: string; onClick: () => void }) {
+  return <button type="button" className="kit-row kit-row--action" onClick={onClick}><PlusIcon />{label}</button>
+}
+
+export function RowList({ children }: { children: ReactNode }) {
+  return <div className="kit-list">{children}</div>
+}
+
+/* ---------- The typing bar ---------- */
+
+/** The one text field: wraps and grows, opens with the cursor at the end. Enter finishes it. */
+function Grow({ value, onChange, onEnter, placeholder, label }: {
+  value: string; onChange: (v: string) => void; onEnter: () => void; placeholder?: string; label: string
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [value])
+  // Focused in the same tap that opened it, so iPhone brings up the keyboard
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+  return (
+    <textarea ref={ref} className="kit-bar__text" rows={1} value={value} placeholder={placeholder} aria-label={label}
+      enterKeyHint={placeholder ? 'send' : 'done'} autoCapitalize="sentences"
+      onChange={ev => onChange(ev.target.value.replace(/\n/g, ' '))}
+      onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); onEnter() } }} />
+  )
+}
+
+/** Outlined chips, names only, one line that scrolls sideways */
+export function Chips({ items, onPick, label = 'Suggestions' }: { items: string[]; onPick: (s: string) => void; label?: string }) {
+  if (!items.length) return null
+  return (
+    <div className="kit-hints" role="list" aria-label={label}>
+      {items.map(s => <button key={s} type="button" role="listitem" className="kit-hint" onClick={() => onPick(s)}>{s}</button>)}
+    </div>
+  )
+}
+
+/**
+ * The field on top of the keyboard. Give it a key per row being changed, so each opens fresh, cursor at the end.
+ * kind: 'add' (send arrow, off while empty), 'edit' (tick), or 'busy' (the spinner in place of the send arrow).
+ * note: one quiet line above it ("Calories not found…", "Taking longer."). chips: suggestions just above it.
+ */
+export function TypingBar({ id, kind, value, placeholder, label, onChange, onSubmit, note, chips, onChip }: {
+  id: string; kind: 'add' | 'edit' | 'busy'; value: string; placeholder?: string; label: string
+  onChange: (v: string) => void; onSubmit: () => void
+  note?: ReactNode; chips?: string[]; onChip?: (s: string) => void
+}) {
+  const submit = () => { if (kind !== 'busy' && (kind === 'edit' || value.trim())) onSubmit() }
+  return (
+    <div className="kit-bar" data-bar data-for={id}>
+      {note && <p className="kit-bar__note">{note}</p>}
+      {chips && onChip && <Chips items={chips} onPick={onChip} />}
+      <div className="kit-bar__row">
+        <Grow value={value} placeholder={placeholder} label={label} onChange={onChange} onEnter={submit} />
+        {kind === 'edit' ? <button type="button" className="kit-send" aria-label="Save" onClick={submit}><TickIcon /></button>
+          : kind === 'busy' ? <span className="kit-send kit-send--busy" role="img" aria-label="Calculating"><i className="kit-spin" /></span>
+          : <button type="button" className="kit-send" aria-label="Add" disabled={!value.trim()} onClick={submit}><SendIcon /></button>}
+      </div>
+    </div>
+  )
+}
+
+/* ---------- Buttons ---------- */
+
+/** The one filled button on a sheet */
+export function MainButton({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return <button className="sheet-btn sheet-btn--main" disabled={disabled} onClick={onClick}>{children}</button>
+}
+
+/** Every other choice: a quiet text link */
+export function QuietLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return <button className="kit-link" onClick={onClick}>{children}</button>
+}
+
+/** The quiet line above the main button: what still needs calories */
+export function NeedsLine({ text }: { text: string }) {
+  return <p className="kit-hint-line"><i className="kit-needs" />{text}</p>
+}
+
+/* ---------- Icons, drawn in the text colour ---------- */
+const svg = (d: ReactNode, size = 18) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
+)
+export const CrossIcon = () => svg(<path d="M7 7l10 10M17 7 7 17" />, 16)
+export const BackIcon = () => svg(<><path d="M5 12a7 7 0 1 0 2.05-4.95" /><path d="M5 4v4h4" /></>, 16)
+export const PlusIcon = () => svg(<path d="M12 5v14M5 12h14" />)
+export const TickIcon = () => svg(<path d="M5 12.5l4.5 4.5L19 7.5" />)
+export const SendIcon = () => svg(<path d="M12 19V5M6 11l6-6 6 6" />, 20)
+export const WarnIcon = () => (
+  <span className="kit-warn" role="img" aria-label="Needs calories">{svg(<><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></>, 20)}</span>
+)

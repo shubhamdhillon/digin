@@ -1,114 +1,118 @@
 /*
-  The meal sheet (today/MealSheet.tsx): a meal's rows, one main button with the total in it,
-  and one field on top of the keyboard.
+  The sheet kit (today/kit.tsx): the pieces every sheet is built from. The meal sheet set them:
+  a header with the number on the right, rows straight on the sheet, Removed · Undo, the typing bar
+  on top of the keyboard with outlined suggestion chips, one filled main button and quiet links.
   Only two surfaces: the sheet (--sheet) and the field (--field). The accent (--action) only on the
   main button, Add item, the send/tick button, the cursor, the edit bar and the dot for added food.
   Colours from semantic tokens only. The sheet itself, its buttons and the spinner keyframes come from today.css.
 */
 @layer components {
-  .mls-head {
+  .kit-head {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2);
     padding: 0 var(--space-1) var(--space-3);
   }
   /* The meal's number, on the right of the name. Never wraps: the name shortens instead */
-  .mls-head__kcal {
+  .kit-head__kcal {
     display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
     font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--text-muted); font-variant-numeric: tabular-nums;
   }
-  .mls-head__kcal .mls-spin { width: 12px; height: 12px; margin: 0; }
-  .mls-head__kcal.is-in { animation: mls-fade 200ms var(--ease-press); }
-  @media (prefers-reduced-motion: reduce) { .mls-head__kcal.is-in { animation: none; } }
-  @keyframes mls-fade { from { opacity: 0; } }
-  .mls-head__title {
+  .kit-head__kcal .kit-spin { width: 12px; height: 12px; margin: 0; }
+  .kit-head__kcal.is-in { animation: kit-fade 200ms var(--ease-press); }
+  @media (prefers-reduced-motion: reduce) { .kit-head__kcal.is-in { animation: none; } }
+  @keyframes kit-fade { from { opacity: 0; } }
+  .kit-head__title {
     font-size: var(--size-16); font-weight: var(--weight-black); color: var(--text); line-height: 1.25;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .mls-head__line { grid-column: 2 / 4; font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--hint); margin-top: 1px; }
-  .sheet.is-typing .mls-head { padding-top: var(--space-1); }
+  .kit-head__line { grid-column: 2 / 4; font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--hint); margin-top: 1px; }
+  .sheet.is-typing .kit-head { padding-top: var(--space-1); }
 
   /* The list: rows straight on the sheet, a faint line between them */
-  .mls-row {
+  .kit-row {
     position: relative; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 54px; text-align: left;
     padding: var(--space-2) 0 var(--space-2) var(--space-1); border-bottom: 1px solid var(--rule);
     transition: opacity var(--dur-press) var(--ease-press);
   }
-  .mls-list > :last-child { border-bottom: 0; }
-  .mls-row__main { flex: 1; min-width: 0; text-align: left; padding: var(--space-1) 0; color: inherit; }
-  .mls-row__main:disabled { opacity: 1; cursor: default; }
-  .mls-row__main b { display: flex; align-items: center; gap: 6px; font-size: var(--size-15); font-weight: var(--weight-heavy); color: var(--text); }
-  .mls-row__main span { display: block; font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted); margin-top: 2px; }
-  .mls-row.is-struck .mls-row__main b, .mls-row.is-struck .mls-row__main span { color: var(--hint); text-decoration: line-through; }
-  .mls-row__main span.is-needs { color: var(--error-text); }
-  .mls-row__main span.is-wait, .mls-row__main span.is-quiet { color: var(--hint); }
+  .kit-list > :last-child { border-bottom: 0; }
+  .kit-row__main { flex: 1; min-width: 0; text-align: left; padding: var(--space-1) 0; color: inherit; }
+  .kit-row__main:disabled { opacity: 1; cursor: default; }
+  .kit-row__main b { display: flex; align-items: center; gap: 6px; font-size: var(--size-15); font-weight: var(--weight-heavy); color: var(--text); }
+  .kit-row__main span { display: block; font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted); margin-top: 2px; }
+  .kit-row.is-struck .kit-row__main b, .kit-row.is-struck .kit-row__main span { color: var(--hint); text-decoration: line-through; }
+  .kit-row__main span.is-needs { color: var(--error-text); }
+  .kit-row__main span.is-wait, .kit-row__main span.is-quiet { color: var(--hint); }
   /* The row being changed: a short accent bar on its left. The others step back */
-  .mls-row.is-editing::before {
+  .kit-row.is-editing::before {
     content: ''; position: absolute; left: calc(-1 * var(--space-2)); top: 50%; width: 3px; height: 24px; margin-top: -12px;
     border-radius: var(--radius-pill); background: var(--action);
   }
-  .mls-row.is-dim { opacity: 0.4; }
-  .mls-dot { display: inline-block; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--action); flex: none; }
-  .mls-num { font-size: var(--size-15); font-weight: var(--weight-heavy); color: var(--text); font-variant-numeric: tabular-nums; padding: 0 var(--space-1); }
-  .mls-row--action { color: var(--action); font-size: var(--size-15); font-weight: var(--weight-heavy); gap: var(--space-2); }
+  .kit-row.is-dim { opacity: 0.4; }
+  .kit-dot { display: inline-block; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--action); flex: none; }
+  .kit-num { font-size: var(--size-15); font-weight: var(--weight-heavy); color: var(--text); font-variant-numeric: tabular-nums; padding: 0 var(--space-1); }
+  .kit-row--action { color: var(--action); font-size: var(--size-15); font-weight: var(--weight-heavy); gap: var(--space-2); }
 
-  .mls-icon {
+  .kit-icon {
     display: grid; place-items: center; width: 40px; height: 40px; flex: none;
     border-radius: var(--radius-pill); color: var(--hint);
   }
-  .mls-icon:active { transform: scale(0.92); }
-  .mls-warn { display: grid; place-items: center; width: 28px; color: var(--error); }
-  .mls-spin {
+  .kit-icon:active { transform: scale(0.92); }
+  .kit-warn { display: grid; place-items: center; width: 28px; color: var(--error); }
+  .kit-spin {
     display: inline-block; width: 16px; height: 16px; flex: none; margin: 0 var(--space-1);
     border-radius: var(--radius-pill); border: 2px solid var(--hint); border-right-color: transparent;
     animation: spin 800ms linear infinite;
   }
 
   /* Removed, with Undo for a few seconds */
-  .mls-row--gone { justify-content: space-between; font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--hint); }
-  .mls-undo { font-size: var(--size-14); font-weight: var(--weight-heavy); color: var(--text); padding: var(--space-2) var(--space-3); }
+  .kit-row--gone { justify-content: space-between; font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--hint); }
+  .kit-undo { font-size: var(--size-14); font-weight: var(--weight-heavy); color: var(--text); padding: var(--space-2) var(--space-3); }
 
   /* Under the list: what still needs calories, the main button, and a quiet link */
-  .mls-hint-line {
+  .kit-hint-line {
     display: flex; align-items: center; justify-content: center; gap: 6px; text-align: center;
     font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted); margin: var(--space-2) 0 0;
   }
-  .mls-needs, .tile__sub--needs::before {
+  .kit-needs, .tile__sub--needs::before {
     content: ''; display: inline-block; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--error); flex: none;
   }
   .tile__sub--needs::before { margin-right: 6px; vertical-align: 1px; }
-  .mls-link {
+  .kit-link {
     display: block; margin: var(--space-1) auto 0; padding: var(--space-3) var(--space-4);
     font-size: var(--size-15); font-weight: var(--weight-heavy); color: var(--text-muted);
   }
 
   /* The field, on top of the keyboard */
-  .mls-bar { padding-top: var(--space-2); }
-  .mls-bar__note { font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted); margin: 0 var(--space-1) var(--space-2); line-height: 1.4; }
-  .mls-bar__note button { font: inherit; font-weight: var(--weight-heavy); color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-  .mls-bar__row {
+  .kit-bar { padding-top: var(--space-2); }
+  .kit-bar__note { font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted); margin: 0 var(--space-1) var(--space-2); line-height: 1.4; }
+  .kit-bar__note button { font: inherit; font-weight: var(--weight-heavy); color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+  .kit-bar__row {
     display: flex; align-items: flex-end; gap: var(--space-2); padding: 6px 6px 6px var(--space-4);
     border-radius: var(--radius-lg); background: var(--field); box-shadow: inset 0 0 0 1px transparent;
   }
-  .mls-bar__row:focus-within { box-shadow: inset 0 0 0 1px var(--action); }
-  .mls-bar__text {
+  .kit-bar__row:focus-within { box-shadow: inset 0 0 0 1px var(--action); }
+  .kit-bar__text {
     flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); caret-color: var(--action);
     font: inherit; font-size: max(16px, var(--size-16)); font-weight: var(--weight-bold); line-height: 1.35; padding: 9px 0;
     max-height: 7.5em; resize: none; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap;
     -webkit-user-select: text; user-select: text;
   }
-  .mls-bar__text::placeholder { color: var(--hint); }
-  .mls-send {
+  .kit-bar__text::placeholder { color: var(--hint); }
+  .kit-send {
     display: grid; place-items: center; width: 40px; height: 40px; flex: none;
     border-radius: var(--radius-pill); background: var(--action); color: var(--on-action);
   }
-  .mls-send:disabled { opacity: 0.35; }
+  .kit-send:disabled { opacity: 0.35; }
+  /* Waiting for an answer: the spinner where the send arrow was */
+  .kit-send--busy { background: transparent; }
+  .kit-send--busy .kit-spin { margin: 0; }
 
   /* Suggestions just above the field: outlines, no fill */
-  .mls-hints {
+  .kit-hints {
     display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none;
     margin: 0 calc(-1 * var(--space-5)); padding: 0 var(--space-5) var(--space-2);
   }
-  .mls-hints::-webkit-scrollbar { display: none; }
-  .mls-hint {
+  .kit-hints::-webkit-scrollbar { display: none; }
+  .kit-hint {
     flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     padding: 7px var(--space-3); border-radius: var(--radius-pill); background: transparent;
     box-shadow: inset 0 0 0 1px var(--line-strong);
