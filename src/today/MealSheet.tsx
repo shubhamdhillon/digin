@@ -6,7 +6,7 @@
   Logged: it shows what he logged, and every change saves straight away.
   Numbers come from mealTotal (meal.ts), the same sum the tile and the day use.
 */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Sheet } from './Sheet'
 import { Art } from './Art'
 import { MicIcon } from './sheets'
@@ -16,7 +16,7 @@ import { newId } from './merge'
 import { evalDay, type Ctx } from './score'
 import { getDraft, putDraft, readRow, useDraft, type Draft, type Editing } from './drafts'
 import {
-  bareRow, changed, counted, editLine, fmtKcal, inPlace, mealTotal, needsLine, putBack, readMeal, rowAmount, rowName, rowState, withKept, type MealView,
+  bareRow, changed, counted, editLine, fmtKcal, inPlace, mealTotal, needsLine, putBack, readMeal, rowName, rowNote, rowState, withKept, type MealView,
 } from './meal'
 import { canRecord, dropVoice, saveVoice, startRecording, type Recording } from '../lib/readFood'
 
@@ -27,12 +27,41 @@ export interface MealActions {
   /** A logged meal changed: saved straight away. */
   save: (v: Pick<MealView, 'rows' | 'planOff'>) => void
   undo: () => void
-  /** A plan line crossed out in a draft: read its calories once, and keep them. */
-  askKcal: (text: string) => void
-  /** He gave a plan line's number himself: keep it. */
-  keepKcal: (text: string, kcal: number) => void
+  /** A plan line crossed out in a draft: read its calories once, and keep them.
+      later: he changed its words, so his version is read first and this one a few seconds after. */
+  askKcal: (text: string, later?: boolean) => void
   /** Try a read kept in the log again. */
   retry: (pendingId: string) => void
+}
+
+/** Whether the phone is online, kept up to date. */
+function useOnline(): boolean {
+  const [on, setOn] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false)
+  useEffect(() => {
+    const up = () => setOn(true), down = () => setOn(false)
+    window.addEventListener('online', up); window.addEventListener('offline', down)
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
+  }, [])
+  return on
+}
+
+/** A text field that wraps onto more lines and grows with the text. Enter finishes it. */
+function Grow({ value, onChange, onEnter, className, autoFocus, enterKeyHint, ...aria }: {
+  value: string; onChange: (v: string) => void; onEnter: () => void; className: string; autoFocus?: boolean
+  enterKeyHint?: 'send' | 'done'; 'aria-label': string
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [value])
+  return (
+    <textarea ref={ref} className={className} rows={1} value={value} autoFocus={autoFocus} enterKeyHint={enterKeyHint ?? 'done'} {...aria}
+      onChange={ev => onChange(ev.target.value.replace(/\n/g, ' '))}
+      onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); onEnter() } }} />
+  )
 }
 
 const MAX_TALK = 30
@@ -54,6 +83,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   const total = mealTotal({ ...view, rows })
   const use = counted({ ...view, rows })
   const countedStruck = new Set(use.struck.map(r => r.id))
+  const online = useOnline()
 
   // Always on top of what's stored now: a tap away may have just closed the open row
   const setDraft = (patch: Partial<Draft>) => putDraft(who, dayKey, mealId, { ...(getDraft(who, dayKey, mealId) ?? { t: 0 }), ...patch })
@@ -176,16 +206,16 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
       setDraftAndRows(next, { edit: undefined })
       if (!logged && version) {
         readRow(who, version)
-        if (counted({ rows: next, planOff: view.planOff }).struck.some(x => x.id === r.id)) act.askKcal(r.text)
+        if (counted({ rows: next, planOff: view.planOff }).struck.some(x => x.id === r.id)) act.askKcal(r.text, true)
       }
       return
     }
     let next: MealItem
-    if (ed.own && ed.kcal !== undefined) {
+    // A plan line's number is never his to give: only his own food takes a number
+    if (!r.plan && ed.own && ed.kcal !== undefined) {
       if (r.pending?.voice) void dropVoice(r.pending.id)
-      const renamed = !r.plan && words && words !== r.text
-      next = { ...bare(r), ...(r.struck ? { struck: r.struck } : {}), ...(renamed ? { text: words, name: undefined } : {}), kcal: Math.round(ed.kcal), own: true }
-      if (r.plan) act.keepKcal(r.text, Math.round(ed.kcal))
+      const renamed = words && words !== r.text
+      next = { ...bare(r), ...(renamed ? { text: words, name: undefined } : {}), kcal: Math.round(ed.kcal), own: true }
     } else if (!r.plan && words && words !== r.text) {
       // New words: read the calories again
       next = { ...bare(r), text: words, name: undefined, pending: { id: newId(), since: Date.now() } }
@@ -212,14 +242,16 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   }
 
   // A plan line replaced by his version is hidden, unless its own number still needs him
-  const shown = inPlace(rows, view.planOff, r => countedStruck.has(r.id) && rowState(r) === 'needs')
+  // A plan line he changed stays hidden behind his version, whatever its read is doing
+  const shown = inPlace(rows, view.planOff)
   const line = l ? `${l.status === 'skip' ? 'Skipped' : 'Logged'} ${fmtTime(l.at % 1440)}` : undefined
   const main = view.planOff ? 'Log meal' : changed(view) ? 'Log with changes' : 'Ate this'
 
   const status = (r: MealItem) => {
     if (r.plan && !countedStruck.has(r.id)) return null
     const s = rowState(r)
-    if (s === 'calculating') return <span className="mls-spin" role="img" aria-label="Calculating calories" />
+    // Offline: no spinner and no mark; the second line says it's waiting for the internet
+    if (s === 'calculating') return online ? <span className="mls-spin" role="img" aria-label="Calculating calories" /> : null
     if (s === 'needs') return <WarnIcon />
     if (r.plan) return null
     return <span className="mls-num">{r.own ? '' : '~'}{r.kcal!.toLocaleString('en-IN')}</span>
@@ -227,20 +259,20 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
 
   const renderRow = (r: MealItem) => {
     if (edit?.id === r.id) {
-      // A plan line has no number of its own, unless it's struck and its number counts
-      const number = !r.plan || countedStruck.has(r.id)
+      // A plan line opens with its words only: its number is never his to give
+      const number = !r.plan
       const onRemove = !r.plan ? () => remove(r) : !r.struck ? () => { strike(r); setDraft({ edit: undefined }) } : undefined
-      return <EditRow key={r.id} r={r} ed={edit} boxRef={editBox} number={number} canRetry={number && !!r.pending?.stuck && (!!r.text.trim() || !!r.pending.voice || r.plan === true)}
+      return <EditRow key={r.id} r={r} ed={edit} boxRef={editBox} number={number} canRetry={number && !!r.pending?.stuck && (!!r.text.trim() || !!r.pending.voice)}
         onChange={setEdit} onDone={() => finish(r, edit)} onRemove={onRemove} onRetry={() => retry(r)} />
     }
     const struck = !!r.struck
-    const amount = rowAmount(r)
+    const note = rowNote(r, online)
     const line = r.for ? view.rows.find(x => x.id === r.for) : undefined
     return (
       <div key={r.id} className={`mls-row ${struck ? 'is-struck' : ''}`} data-row>
         <button type="button" className="mls-row__main" onClick={() => open(r)}>
           <b>{!r.plan && <i className="mls-dot" aria-label="Added" />}{rowName(r)}</b>
-          {amount && <span>{amount}</span>}
+          {note && <span className={note.tone ? `is-${note.tone}` : undefined}>{note.text}</span>}
         </button>
         {status(r)}
         {line && !view.planOff
@@ -269,9 +301,8 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
             {rec ? (
               <div className="mls-add__listen" aria-live="polite"><i className="mls-rec" /><b>Listening</b><span>0:{String(secs).padStart(2, '0')}</span></div>
             ) : (
-              <input className="mls-add__text" value={typing} autoFocus enterKeyHint="send" aria-label="Add item"
-                onChange={ev => setDraft({ typing: ev.target.value })}
-                onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); send() } }} />
+              <Grow className="mls-add__text" value={typing} autoFocus enterKeyHint="send" aria-label="Add item"
+                onChange={v => setDraft({ typing: v })} onEnter={send} />
             )}
             {canRecord() && (
               <button type="button" className={`mls-icon ${rec ? 'is-on' : ''}`} aria-label={rec ? 'Stop' : 'Say it'}
@@ -293,7 +324,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
           <p><b>{fmtKcal(total)}</b> cal</p>
           {total.needs > 0
             ? <span><i className="mls-needs" />{needsLine(total.needs)}</span>
-            : total.calculating > 0 ? <span><i className="mls-spin" />Calculating calories</span> : null}
+            : total.calculating > 0 ? (online ? <span><i className="mls-spin" />Calculating calories</span> : <span>Waiting for internet</span>) : null}
         </div>
       )}
 
@@ -325,15 +356,15 @@ function EditRow({ r, ed, boxRef, number, canRetry, onChange, onDone, onRemove, 
   const step = (d: number) => onChange({ kcal: Math.max(0, Math.min(5000, (value ?? 0) + d)), own: true })
   return (
     <div className="mls-edit" ref={boxRef}>
-      <input className="mls-edit__text" value={ed.text} aria-label="What you had" onChange={ev => onChange({ text: ev.target.value })}
-        onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); onDone() } }} />
+      <Grow className="mls-edit__text" value={ed.text} aria-label="What you had" onChange={v => onChange({ text: v })} onEnter={onDone} />
       <div className="mls-edit__bar">
         {onRemove && <button type="button" className="mls-key" aria-label="Delete" onClick={onRemove}><TrashIcon /></button>}
         {number ? <div className="mls-stepper">
           <button type="button" aria-label={`Less, by ${STEP}`} onClick={() => step(-STEP)}>−</button>
           <label>
             {value !== undefined && !ed.own && <span aria-hidden="true">~</span>}
-            <input inputMode="numeric" size={4} value={value === undefined ? '' : String(value)} aria-label="Calories"
+            {/* A row that needs calories opens on its number, with the keyboard up */}
+            <input inputMode="numeric" size={4} autoFocus={!!r.pending?.stuck} value={value === undefined ? '' : String(value)} aria-label="Calories"
               onChange={ev => { const d = ev.target.value.replace(/\D/g, ''); onChange(d ? { kcal: Math.min(5000, Number(d)), own: true } : { kcal: undefined, own: undefined }) }} />
             <small>cal</small>
           </label>

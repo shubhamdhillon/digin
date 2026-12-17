@@ -46,9 +46,24 @@ async function once(input: FoodInput, ms: number): Promise<FoodRead> {
   return res.json()
 }
 
-/** One check, one request. Trying again is the queue's job (useFoodQueue), so every attempt is counted.
-    The wait is longer than the server's own limit (40s in vercel.json), so a slow answer still arrives. */
-export const readFood = (input: FoodInput, ms = 45000): Promise<FoodRead> => once(input, ms)
+/** How long the phone waits for one read: longer than the server can ever take (maxDuration 40 s in
+    vercel.json, two model tries of 15 s each inside it), plus a margin. A slow answer always arrives.
+    Screens that won't keep him watching a spinner that long hand the read on instead (handOff below). */
+export const READ_WAIT_MS = 45_000
+
+/** One check, one request. Trying again is the queue's job (useFoodQueue), so every attempt is counted. */
+export const readFood = (input: FoodInput, ms = READ_WAIT_MS): Promise<FoodRead> => once(input, ms)
+
+/** An answer the phone can use, or null when there is truly nothing in it.
+    The server marks an answer "not food" when the AI leaves out its short name, even though
+    it listed the foods with their calories (clean() in api/read-food.ts). Those foods are used:
+    an "ok" answer with items is never turned into "needs calories". Zero calories (water, black tea) is an answer too. */
+export function usableRead(r: FoodRead): FoodRead | null {
+  const items = (r.items ?? []).filter(i => i.name && Number.isFinite(i.kcal))
+  if (!items.length) return null
+  const kcal = items.reduce((s, i) => s + Math.round(i.kcal), 0)
+  return { ...r, notFood: false, items, kcal, name: r.name ?? items.map(i => i.name).slice(0, 2).join(', ') }
+}
 
 /* ---------- Checks still running after the sheet closed ---------- */
 
@@ -59,6 +74,7 @@ export function handOff(id: string, p: Promise<FoodRead>): void {
   p.catch(() => { /* the queue reads the failure */ }).finally(() => window.setTimeout(() => inflight.delete(id), 60_000))
 }
 export const takeInflight = (id: string) => { const p = inflight.get(id); inflight.delete(id); return p }
+export const hasInflight = (id: string) => inflight.has(id)
 
 /* ---------- Recordings waiting to be read (kept on the phone) ---------- */
 

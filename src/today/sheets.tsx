@@ -5,7 +5,7 @@ import { Art, WaterDrop } from './Art'
 import { DaySquare } from './Week'
 import { PICKS, SIZES, catOf, foodName, kcalOf } from './food'
 import { counted, eatenLine, mealTotal, readMeal, rowName } from './meal'
-import { canRecord, handOff, readFood, ReadFoodError, saveVoice, startRecording, type FoodInput, type FoodRead, type Recording } from '../lib/readFood'
+import { canRecord, handOff, readFood, ReadFoodError, saveVoice, startRecording, usableRead, type FoodInput, type FoodRead, type Recording } from '../lib/readFood'
 import { fmtTime, MEAL_COLOR, shortName } from './plan'
 import Stepper from '../components/inputs/Stepper'
 import { addDays, type FoodCat, type FoodNote, type Size } from './log'
@@ -360,9 +360,10 @@ export function FoodSheet({ ctx, mode, title, start, onClose, onPick }: {
       setRetry(err.kind !== 'offline'); setPicks(err.kind === 'offline'); setCanPick(true); setStage('write')
       return
     }
-    const r = out.r
-    if (r.notFood) {
-      if (r.heard) setText(r.heard)
+    // An "ok" answer that lists foods is used, even when the AI left out its short name
+    const r = usableRead(out.r)
+    if (!r) {
+      if (out.r.heard) setText(out.r.heard)
       setNote("That doesn't sound like food. Try again with what you had.")
       setStage('write'); return
     }

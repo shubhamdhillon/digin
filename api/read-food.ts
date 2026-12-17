@@ -125,7 +125,7 @@ export async function POST(request: Request): Promise<Response> {
         res = await ask(t, false)
       }
       const out = clean(JSON.parse(res.text ?? '{}'))
-      console.log(`[read-food] ${t.model} ok ${Date.now() - began}ms ${typed ? 'text' : 'voice'}`)
+      console.log(`[read-food] ${t.model} ok ${Date.now() - began}ms ${typed ? 'text' : 'voice'} notFood=${out.notFood} name=${out.name ? 'given' : 'missing'}`)
       return json(out)
     } catch (e) {
       const msg = String(e)
