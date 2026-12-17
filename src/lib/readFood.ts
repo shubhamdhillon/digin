@@ -16,8 +16,13 @@ export interface FoodRead {
 }
 export type FoodInput = { text: string } | { audio: { data: string; mimeType: string } }
 
-/** 'rejected': the server said 400 or 402. Sending the same thing again won't help, so it is never retried. */
-export type FailKind = 'offline' | 'network' | 'timeout' | 'busy' | 'too-long' | 'rejected' | 'failed'
+/** 'rejected': the server said 400 or 402. Sending the same thing again won't help, so it is never retried.
+    'empty': an "ok" answer with no foods in it. Tried again like any other failure. */
+export type FailKind = 'offline' | 'network' | 'timeout' | 'busy' | 'too-long' | 'rejected' | 'failed' | 'empty'
+
+/** Which reader made a number, saved with every number it makes (KcalFrom in today/log.ts).
+    Change it whenever api/read-food.ts changes how it reads (prompt, models), so old numbers can be refreshed. */
+export const READER_VERSION = 'read-food/2026-12-16'
 export class ReadFoodError extends Error {
   kind: FailKind
   constructor(kind: FailKind) { super(kind); this.kind = kind }

@@ -10,6 +10,9 @@
   A crossed-out line is never his to fix: if its read gives up, it counts as its share
   of the meal (the plan's calories ÷ its number of lines, with "~") until the real number arrives.
 
+  His version of a plan line (new words, or a new amount) counts as the line it replaces until
+  its own number is known: then the total changes once, to the new number. It never drops and jumps back.
+
   A row with no number yet counts as nothing, and says so ("Calculating calories"
   or "Needs calories"). Every row is whole calories, so the rows add up to the total.
   No React and no network here.
@@ -17,6 +20,7 @@
 import type { FoodCat, ItemKcal, Journal, MealItem, MealLog } from './log'
 import type { MealPlan } from './plan'
 import { newId } from './merge'
+import { countOf, oneOf, portionNote, scaled } from './amount'
 
 /* ---------- Rows ---------- */
 
@@ -29,12 +33,17 @@ export function splitItem(text: string): { name: string; amount?: string } {
 
 const cap = (t: string) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
 
-/** What a row is called, and the amount under it (plan lines only, for now). */
+/** What a row is called: a plan line's name (its amount goes under it), or his own words.
+    A version of a plan line made with the amount control reads like the line. */
 export function rowName(r: MealItem): string {
-  if (r.plan) return splitItem(r.text).name
-  return r.name ?? (cap(r.text.trim()) || 'Voice note')
+  if (r.plan || r.ofLine) return splitItem(r.text).name
+  return cap(r.text.trim()) || r.name || 'Voice note'
 }
-export const rowAmount = (r: MealItem) => (r.plan ? splitItem(r.text).amount : undefined)
+/** The line under the name: a plan line's amount, and a portion other than one */
+export function rowAmount(r: MealItem): string | undefined {
+  const parts = [r.plan || r.ofLine ? splitItem(r.text).amount : undefined, countOf(r.text) ? undefined : portionNote(r.x)].filter(Boolean)
+  return parts.length ? parts.join(' · ') : undefined
+}
 
 /** The plan's lines as rows. */
 export const plannedRows = (m: Pick<MealPlan, 'items'>): MealItem[] =>
@@ -70,10 +79,78 @@ export function putBack(rows: MealItem[], lineId: string): MealItem[] {
   return rows.filter(r => r.for !== lineId).map(r => (r.id === lineId ? bareRow(r) : r))
 }
 
+/** A removed row and where it was, so Undo can put it back in its place */
+export interface Removed { row: MealItem; idx: number }
+
+/** Removes his row (or his version of a plan line: the line stays struck, and shows again) */
+export function removeRow(rows: MealItem[], id: string): { rows: MealItem[]; gone?: Removed } {
+  const idx = rows.findIndex(r => r.id === id)
+  if (idx < 0 || rows[idx].plan) return { rows }
+  return { rows: rows.filter(r => r.id !== id), gone: { row: rows[idx], idx } }
+}
+/** Undo: the row back where it was, as it was */
+export function restoreRow(rows: MealItem[], g: Removed): MealItem[] {
+  if (rows.some(r => r.id === g.row.id)) return rows
+  const next = [...rows]
+  next.splice(Math.min(g.idx, next.length), 0, g.row)
+  return next
+}
+
 /** A row without its number or strike, so it can be read (or entered) again. */
 export function bareRow(r: MealItem): MealItem {
-  const { kcal: _k, own: _o, pending: _p, struck: _s, ...rest } = r
+  const { kcal: _k, own: _o, pending: _p, struck: _s, parts: _b, unit: _u, ...rest } = r
   return rest
+}
+
+/**
+ * A new amount for a row, with no read.
+ * Count (words start with a number of things): n replaces the number in the words. Otherwise x is the portion.
+ * His own food: the number scales from the number for one (or one portion) at once, or when it arrives.
+ * A plan line: becomes his version in the line's place, its number the line's times the amount.
+ * Back to the plan's own amount: the line comes back as it was.
+ */
+export function setAmount(rows: MealItem[], id: string, amount: number, now = Date.now()): MealItem[] {
+  const r = rows.find(x => x.id === id)
+  if (!r) return rows
+  const line = r.plan ? r : r.ofLine ? rows.find(x => x.id === r.for) : undefined
+  if (line) {
+    const c = countOf(line.text)
+    const x = c ? amount / c.n : amount
+    if (x === 1) return putBack(rows, line.id)
+    // Down to 1: the plural ending goes. The line's own words are always there to go back to
+    const text = c ? `${amount} ${amount === 1 && c.n > 1 ? oneOf(c.rest) : c.rest}` : line.text
+    const version: MealItem = { id: r.ofLine ? r.id : newId(), text, for: line.id, ofLine: true, x }
+    const without = rows.filter(v => v.for !== line.id || v.id === version.id)
+    if (r.ofLine) return without.map(v => (v.id === r.id ? version : v))
+    return without.flatMap(v => (v.id === line.id ? [{ ...bareRow(v), struck: line.struck ?? now }, version] : [v]))
+  }
+  const c = countOf(r.text)
+  const next: MealItem = c ? { ...r, text: `${amount} ${countWords(r, c, amount)}` } : { ...r, x: amount === 1 ? undefined : amount }
+  if (c) {
+    // Down to 1 from more: his words are kept, to come back when he steps up again
+    if (amount === 1 && c.n > 1) next.said = r.said ?? c.rest
+    else if (amount > 1) delete next.said
+  }
+  if (!c && next.x === undefined) delete next.x
+  // The number for one (or one portion): kept, or worked out from the number it has now.
+  // Not known yet: it follows the amount when it arrives (rowsFromRead).
+  if (next.unit === undefined && r.kcal !== undefined) next.unit = r.kcal / (c ? c.n : (r.x ?? 1))
+  if (next.unit !== undefined) next.kcal = scaled(next.unit, amount)
+  return rows.map(x => (x.id === id ? next : x))
+}
+
+/** The words after the number for a new count. Down to 1: without the plural ending.
+    Up from 1: the words he typed (if he typed "1 roti", "roti" stays). */
+function countWords(r: MealItem, c: { n: number; rest: string }, amount: number): string {
+  if (amount === 1 && c.n > 1) return oneOf(c.rest)
+  if (c.n === 1 && amount > 1) return r.said ?? c.rest
+  return c.rest
+}
+
+/** The amount a row shows: its count, or its portion (a plan line's version: the portion of the line) */
+export function amountOf(r: MealItem): { count: number } | { portion: number } {
+  const c = countOf(r.text)
+  return c ? { count: c.n } : { portion: r.x ?? 1 }
 }
 
 /** The key a plan line's calories are kept under: its words, in lower case, single-spaced. */
@@ -150,24 +227,48 @@ export const lineShare = (v: Pick<MealView, 'rows' | 'planKcal'>) => {
   return n ? Math.round(v.planKcal / n) : 0
 }
 
-export function mealTotal(v: MealView): Total {
+/** Versions made with the amount control take their number from the line: the line's times the amount.
+    While the line's read has given up, from its share (an estimate). Until then, they have no number. */
+export function settle(v: MealView): MealItem[] {
+  const share = lineShare(v)
+  return v.rows.map(r => {
+    if (!r.ofLine || r.kcal !== undefined) return r
+    const line = v.rows.find(x => x.id === r.for)
+    const base = line?.kcal ?? (line && state(line) === 'share' ? share : undefined)
+    return base === undefined ? r : { ...r, kcal: scaled(base, r.x ?? 1) }
+  })
+}
+
+export function mealTotal(v0: MealView): Total {
+  const v = { ...v0, rows: settle(v0) }
   const { struck, added } = counted(v)
   const planned = v.planOff ? [] : v.rows.filter(r => r.plan)
-  const noPlan = v.planOff || (planned.length > 0 && planned.every(r => r.struck))
+  // A line he replaced stands in for his version until both numbers are known (the line's share counts as known):
+  // then the total changes once. No drop, no jump.
+  const lineKnown = (l: MealItem) => l.kcal !== undefined || state(l) === 'share'
+  const standing = new Set(v.planOff ? [] : planned.filter(l => {
+    const versions = added.filter(r => r.for === l.id)
+    return versions.length > 0 && (versions.some(r => r.kcal === undefined) || !lineKnown(l))
+  }).map(l => l.id))
+  const out = (r: MealItem) => r.struck && !standing.has(r.id)
+  const noPlan = v.planOff || (planned.length > 0 && planned.every(out))
   const share = lineShare(v)
-  const minus = struck.reduce((s, r) => s + (r.kcal ?? (state(r) === 'share' ? share : 0)), 0)
-  const plus = added.reduce((s, r) => s + (r.kcal ?? 0), 0)
+  const minusRows = noPlan ? [] : struck.filter(out)
+  const plusRows = added.filter(r => !(r.for && standing.has(r.for)))
+  const minus = minusRows.reduce((s, r) => s + (r.kcal ?? (state(r) === 'share' ? share : 0)), 0)
+  const plus = plusRows.reduce((s, r) => s + (r.kcal ?? 0), 0)
   const planPart = noPlan ? 0 : Math.max(0, Math.round(v.planKcal) - minus)
-  const used = [...struck, ...added]
+  const known = [...minusRows, ...plusRows]
   return {
     kcal: planPart + plus,
-    approx: used.some(r => (r.kcal !== undefined && !r.own) || state(r) === 'share'),
-    calculating: used.filter(r => state(r) === 'calculating').length,
-    needs: used.filter(r => state(r) === 'needs').length,
+    approx: known.some(r => (r.kcal !== undefined && !r.own) || state(r) === 'share'),
+    calculating: [...(noPlan ? [] : struck), ...added].filter(r => rowState(r) === 'calculating').length,
+    needs: added.filter(r => rowState(r) === 'needs').length,
     empty: v.planOff && added.length === 0,
   }
 }
-export const rowState = state
+/** A row's state. A version made with the amount control is calculating until the line's number is known. */
+export const rowState = (r: MealItem): RowState => (r.ofLine && r.kcal === undefined ? 'calculating' : state(r))
 
 export const fmtKcal = (t: Pick<Total, 'kcal' | 'approx'>) => `${t.approx ? '~' : ''}${t.kcal.toLocaleString('en-IN')}`
 export const needsLine = (n: number) => `${n} ${n === 1 ? 'item needs' : 'items need'} calories`
@@ -184,32 +285,49 @@ export function eatenDish(v: MealView): string {
   return inPlace(v.rows, v.planOff).filter(r => !r.plan || !r.struck).map(rowName).map(n => n.replace(/\s*\([^)]*\)/g, '').trim()).filter(Boolean).slice(0, 2).join(', ')
 }
 
+/** Still being read this long after he sent it: the row says he can log now. */
+export const SLOW_MS = 8000
+/** Nothing special for the first second of a read: a number that comes that fast just appears. */
+export const QUIET_MS = 1000
+
 /** A row's second line: his offline food waits for the internet, his food that couldn't be read
-    needs calories, and otherwise the amount (plan lines only, for now). */
-export function rowNote(r: MealItem, online: boolean): { text: string; tone?: 'needs' | 'wait' } | null {
-  const s = state(r)
+    needs calories, a slow read says he can log now, and otherwise the amount. */
+export function rowNote(r: MealItem, online: boolean, now = Date.now()): { text: string; tone?: 'needs' | 'wait' } | null {
+  const s = rowState(r)
   if (!r.plan && s === 'needs') return { text: 'Needs calories', tone: 'needs' }
   if (r.pending && !r.pending.stuck && !online) return { text: 'Waiting for internet', tone: 'wait' }
+  if (!r.plan && r.pending && !r.pending.stuck && now - r.pending.since >= SLOW_MS) return { text: 'Taking longer. You can log now.', tone: 'wait' }
   const amount = rowAmount(r)
   return amount ? { text: amount } : null
 }
+
+/** Whether the row's spinner shows yet: only after the first second of a read */
+export const spinning = (r: MealItem, now = Date.now()) =>
+  rowState(r) === 'calculating' && (!r.pending || now - r.pending.since >= QUIET_MS)
 
 /* ---------- The reader's answer ---------- */
 
 export interface Read { name?: string; heard?: string; cat: FoodCat; items: { name: string; kcal: number }[]; kcal: number }
 
-/** A read row: one food keeps his words; several foods each become their own row.
-    A plan line is never split: it takes the whole number. */
-export function rowsFromRead(r: MealItem, read: Read): MealItem[] {
+/** A read row: one row in his words, with one number (the sum of the foods found).
+    Several foods are kept as its breakdown, shown when the row is opened.
+    asked: the words that were read. If he has changed the amount since, the number follows it.
+    Always a list, so rows saved split by older versions can still be read the same way. */
+export function rowsFromRead(r: MealItem, read: Read, asked = r.text): MealItem[] {
   const strip = ({ pending: _p, own: _o, ...rest }: MealItem) => rest
   const sum = read.items.length ? read.items.reduce((s, i) => s + Math.round(i.kcal), 0) : Math.round(read.kcal)
   if (r.plan) return [{ ...strip(r), kcal: sum }]
-  if (read.items.length <= 1) {
-    return [{ ...strip(r), text: r.text || read.heard || '', name: read.items[0]?.name ?? read.name, kcal: sum, cat: read.cat }]
-  }
-  return read.items.map((i, k) => ({
-    id: k === 0 ? r.id : newId(), text: i.name, name: i.name, kcal: Math.round(i.kcal), cat: read.cat, ...(r.for ? { for: r.for } : {}),
-  }))
+  const text = r.text || read.heard || ''
+  const was = countOf(asked || text), now = countOf(text)
+  const unit = was && now ? sum / was.n : sum
+  const kcal = now && was ? scaled(unit, now.n) : r.x ? scaled(sum, r.x) : sum
+  const out: MealItem = { ...strip(r), text, kcal, cat: read.cat }
+  const name = read.items.length === 1 ? read.items[0].name : read.name
+  if (name) out.name = name
+  if (read.items.length > 1) out.parts = read.items.map(i => ({ name: i.name, kcal: Math.round(i.kcal) }))
+  else delete out.parts
+  if (kcal !== sum || was) out.unit = unit
+  return [out]
 }
 
 /* ---------- Plan lines' kept calories ---------- */
@@ -230,7 +348,7 @@ export function linkStruck(j: Journal, v: Pick<MealView, 'rows' | 'planOff'>): {
   let next = j
   const rows = v.rows.map(r => {
     if (!need.has(r.id)) return r
-    next = askItemKcal(next, r.text, Date.now(), v.rows.some(x => x.for === r.id))
+    next = askItemKcal(next, r.text, Date.now(), v.rows.some(x => x.for === r.id && !!x.pending))
     return withKept([r], next.itemKcal)[0]
   })
   return { j: next, rows }

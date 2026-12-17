@@ -15,21 +15,22 @@ import {
 } from '../today/sheets'
 import { Sheet, SheetButton, SheetHead } from '../today/Sheet'
 import { MealSheet, type MealActions } from '../today/MealSheet'
-import { askItemKcal, linkStruck, mealTotal, plannedRows, withKept } from '../today/meal'
-import { getDraft, handOver, putDraft, resumeReads } from '../today/drafts'
+import { askItemKcal, linkStruck, mealTotal, plannedRows, readMeal, withKept } from '../today/meal'
+import { getDraft, handOver, onLearn, putDraft, resumeReads } from '../today/drafts'
+import { lessonOf, remember, used } from '../today/foods'
 import { patchPending } from '../today/useFoodQueue'
 import { catOf, foodName, SIZES } from '../today/food'
 import { useFoodQueue } from '../today/useFoodQueue'
 import { useJournalSync } from '../today/useJournalSync'
 import { deviceId, stampJournal } from '../today/merge'
 import { InstallCard } from '../today/InstallCard'
-import { dropVoice, type FoodRead } from '../lib/readFood'
+import { dropVoice, READER_VERSION, type FoodRead } from '../lib/readFood'
 import { fmtTime, MEAL_COLOR, shortName } from '../today/plan'
 import {
   addDays, dayLog, loadJournal, minutesNow, saveJournal, todayKey, withDay,
   type DayLog, type FoodNote, type Journal, type MealLog,
 } from '../today/log'
-import { evalDay, makeCtx, owedWorkout } from '../today/score'
+import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
 
 type SheetState =
@@ -170,9 +171,23 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     if (sheetRef.current) return   // never over a sheet's buttons; the tile has updated anyway
     setToast({ id: Date.now(), text: `${r.name ?? 'Food'} · about ${Math.round(r.kcal / 10) * 10} cal`, icon: catOf(r.cat).icon, color: catOf(r.cat).color })
   }, [])
-  useFoodQueue(jRef, store, onRead)
+  // The week's plan lines, today's first, read ahead so crossing one out is instant
+  const aheadLines = useMemo(() => {
+    const out: string[] = []
+    for (let i = 0; i < 7; i++) for (const m of planFor(a, addDays(today, i)).meals) out.push(...m.items)
+    return out
+  }, [a, today])
+  useFoodQueue(jRef, store, onRead, aheadLines)
   // Food added to a meal not logged yet, still being read when the app closed, carries on
   useEffect(() => { resumeReads(who) }, [who])
+  // A number read for food in a meal not logged yet is remembered with its words (foods.ts)
+  useEffect(() => {
+    onLearn(rows => {
+      const next = rows.reduce((j, r) => { const l = lessonOf(r, READER_VERSION); return l ? remember(j, l) : j }, jRef.current)
+      if (next !== jRef.current) store(next)
+    })
+    return () => onLearn(null)
+  }, [store])
 
   const light = useCallback((id: string) => {
     setJustLit(s => new Set(s).add(id))
@@ -251,6 +266,18 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     undo: () => { mealClear(key, id, { text: `${mealName(key, id)} log removed`, ...mealIcon(key, id) }); close() },
     askKcal: (text, later) => commit(askItemKcal(jRef.current, text, Date.now(), later)),
     retry: retryById,
+    learn: (rows, words = []) => {
+      let next = rows.reduce((j, r) => { const l = lessonOf(r); return l ? remember(j, l) : j }, jRef.current)
+      for (const w of words) next = used(next, w, id)
+      if (next !== jRef.current) store(next)
+    },
+    current: () => {
+      const m = mealOf(key, id)
+      const l = dayLog(jRef.current, key).meals[id]
+      if (!m || !l || l.status === 'skip') return null
+      const v = readMeal(m, l)
+      return { rows: v.rows, planOff: v.planOff }
+    },
   })
   /* Extras the reader couldn't finish */
   type Spot = { key: string; index: number }

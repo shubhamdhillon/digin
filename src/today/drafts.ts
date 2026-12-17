@@ -12,7 +12,7 @@
   is open or not, with the same retries as the queue (retry.ts). Offline it waits for the internet.
 */
 import { useSyncExternalStore } from 'react'
-import { handOff, loadVoice, dropVoice, readFood, usableRead, type FoodInput, type FoodRead } from '../lib/readFood'
+import { handOff, loadVoice, dropVoice, readFood, type FoodInput, type FoodRead } from '../lib/readFood'
 import { readWithRetries, RETRY_WAITS } from './retry'
 import { addDays, dateOf, todayKey, type MealItem } from './log'
 import { rowsFromRead } from './meal'
@@ -99,16 +99,24 @@ export function useDraft(w: string, day: string, meal: string): Draft | undefine
 interface Job { attempt?: Promise<FoodRead>; live: boolean; stop: boolean }
 const running = new Map<string, Job>()
 
-/** Changes one row of a draft, wherever it is now. Gone (logged, removed, changed again): nothing happens. */
-function patchRow(w: string, pendingId: string, fn: (r: MealItem) => MealItem[]) {
+/** Changes one row of a draft, wherever it is now. Gone (logged, removed, changed again, his own number typed):
+    nothing happens, and null comes back. Otherwise the row as it is now. */
+function patchRow(w: string, pendingId: string, fn: (r: MealItem) => MealItem[]): MealItem[] | null {
   load(w)
   for (const [k, d] of Object.entries(all)) {
-    if (!d.rows?.some(r => r.pending?.id === pendingId)) continue
-    all = { ...all, [k]: { ...d, rows: d.rows.flatMap(r => (r.pending?.id === pendingId ? fn(r) : [r])) } }
+    const was = d.rows?.find(r => r.pending?.id === pendingId)
+    if (!was) continue
+    const now = fn(was)
+    all = { ...all, [k]: { ...d, rows: d.rows!.flatMap(r => (r.pending?.id === pendingId ? now : [r])) } }
     persist()
-    return
+    return now
   }
+  return null
 }
+
+/** Told about every number a draft's read brings in, so the words are remembered (foods.ts, through store()) */
+let learner: ((rows: MealItem[]) => void) | null = null
+export const onLearn = (fn: ((rows: MealItem[]) => void) | null) => { learner = fn }
 
 const sleep = (ms: number) => new Promise<void>(res => window.setTimeout(res, ms))
 const online = () => new Promise<void>(res => {
@@ -131,6 +139,7 @@ export function readRow(w: string, row: MealItem, input?: FoodInput) {
       : row.text.trim() ? Promise.resolve({ text: row.text.trim() }) : Promise.reject(new Error('gone')))
       .then(x => readFood(x))
   }
+  const asked = row.text.trim()
   void readWithRetries({
     read, sleep, online,
     onAttempt: a => { job.attempt = a; job.live = true; a.then(() => { job.live = false }, () => { job.live = false }) },
@@ -139,10 +148,9 @@ export function readRow(w: string, row: MealItem, input?: FoodInput) {
   }, p.tries ?? 0, p.since).then(out => {
     if ('handedOver' in out) return
     if ('ok' in out) {
-      const r = usableRead(out.ok)
-      // Nothing in the answer at all: it couldn't be read, so he gives the number
-      if (!r) patchRow(w, p.id, x => [{ ...x, text: x.text || out.ok.heard || '', pending: { ...x.pending!, stuck: true } }])
-      else { patchRow(w, p.id, x => rowsFromRead(x, r)); if (p.voice) void dropVoice(p.id) }
+      const now = patchRow(w, p.id, x => rowsFromRead(x, out.ok, asked))
+      if (now) learner?.(now)
+      if (p.voice) void dropVoice(p.id)
     } else {
       patchRow(w, p.id, x => [{ ...x, pending: { ...x.pending!, stuck: true, tries: out.tries, ...(out.failed ? { failed: true } : {}) } }])
     }
@@ -153,6 +161,14 @@ export function readRow(w: string, row: MealItem, input?: FoodInput) {
 export function resumeReads(w: string) {
   load(w)
   for (const d of Object.values(all)) for (const r of d.rows ?? []) if (r.pending && !r.pending.stuck) readRow(w, r)
+}
+
+/** He typed his own number on a row still being read: the read stops, and its answer, if it comes, is ignored. */
+export function cancelRead(pendingId: string) {
+  const job = running.get(pendingId)
+  if (!job) return
+  job.stop = true
+  running.delete(pendingId)
 }
 
 /** He logged: the queue takes over the reads still under way, starting with the try in progress. */

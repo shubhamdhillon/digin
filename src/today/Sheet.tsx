@@ -2,12 +2,14 @@
   A bottom sheet over a dimmed screen, like iOS.
   Close it by dragging it down, tapping outside or pressing Escape; it slides away.
   While a sheet is open, edge swipes for back and forward are off.
+  With a footer, only the body scrolls: the footer stays at the bottom, on top of the keyboard when it's up.
 */
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useSwipeNav } from '../lib/swipeNav'
 
-export function Sheet({ onClose, children, label, tall = false }: { onClose: () => void; children: ReactNode; label: string; tall?: boolean }) {
+export function Sheet({ onClose, children, label, tall = false, footer }: { onClose: () => void; children: ReactNode; label: string; tall?: boolean; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLButtonElement>(null)
   const close = useRef(onClose)
   close.current = onClose
@@ -50,7 +52,7 @@ export function Sheet({ onClose, children, label, tall = false }: { onClose: () 
       if (e.touches.length !== 1 || leaving.current) { active = false; return }
       // Dragging inside a text box selects text, it never closes the sheet
       if ((e.target as Element).closest?.('textarea, input')) { active = false; return }
-      active = el.scrollTop <= 0
+      active = (body.current ?? el).scrollTop <= 0
       dragging = false
       y0 = lastY = e.touches[0].clientY; x0 = e.touches[0].clientX; lastT = performance.now(); dy = 0; vel = 0
     }
@@ -97,9 +99,12 @@ export function Sheet({ onClose, children, label, tall = false }: { onClose: () 
     <div className="sheet-layer">
       <button className="sheet-scrim" aria-label="Close" tabIndex={-1} ref={scrim}
         onClick={() => { if (performance.now() - opened.current > 400) dismiss.current() }} />
-      <div className={`sheet ${tall ? 'sheet--tall' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}>
+      <div className={`sheet ${tall ? 'sheet--tall' : ''} ${footer ? 'sheet--fixed' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}>
         <div className="sheet__grab" aria-hidden="true" />
-        {children}
+        {footer ? <>
+          <div className="sheet__body" ref={body}>{children}</div>
+          <div className="sheet__foot">{footer}</div>
+        </> : children}
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { patchPending } from './useFoodQueue'
 import {
-  LINE_DELAY, lineShare, rowNote, changed, editLine, eatenDish, eatenLine, inPlace, linkStruck, mealTotal, needsLine, plannedRows, putBack, readMeal, rowsFromRead, splitItem,
+  LINE_DELAY, lineShare, rowName, rowNote, changed, editLine, eatenDish, eatenLine, inPlace, linkStruck, mealTotal, needsLine, plannedRows, putBack, readMeal, rowsFromRead, splitItem,
   withKept, type MealView,
 } from './meal'
 import type { Journal, MealItem, MealLog } from './log'
@@ -94,12 +94,16 @@ describe('rows', () => {
     expect(splitItem('(1 katori)')).toEqual({ name: '(1 katori)' })
   })
 
-  test('one line with several foods becomes a row each, whole calories that add up', () => {
-    const row: MealItem = { id: 'a1', text: 'dal and 2 roti', pending: { id: 'x', since: 0 } }
-    const out = rowsFromRead(row, { cat: 'home', kcal: 290, items: [{ name: 'Dal', kcal: 110.4 }, { name: 'Roti', kcal: 179.6 }] })
-    expect(out.map(r => [r.name, r.kcal])).toEqual([['Dal', 110], ['Roti', 180]])
-    expect(out[0].id).toBe('a1')
-    expect(out.every(r => !r.pending)).toBe(true)
+  test('one row with a three-food breakdown: his words, one number, whole calories that add up', () => {
+    const row: MealItem = { id: 'a1', text: 'dal, 2 roti and salad', pending: { id: 'x', since: 0 } }
+    const out = rowsFromRead(row, { cat: 'home', name: 'Dal, roti, salad', kcal: 330, items: [{ name: 'Dal', kcal: 110.4 }, { name: 'Roti', kcal: 179.6 }, { name: 'Salad', kcal: 40.5 }] })
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ id: 'a1', text: 'dal, 2 roti and salad', kcal: 110 + 180 + 41 })
+    expect(out[0].parts).toEqual([{ name: 'Dal', kcal: 110 }, { name: 'Roti', kcal: 180 }, { name: 'Salad', kcal: 41 }])
+    expect(out[0].pending).toBeUndefined()
+    expect(rowName(out[0])).toBe('Dal, 2 roti and salad')
+    // One food: no breakdown
+    expect(rowsFromRead(row, { cat: 'home', kcal: 110, items: [{ name: 'Dal', kcal: 110 }] })[0].parts).toBeUndefined()
   })
 
   test('a plan line read takes the whole number and stays one row', () => {
@@ -143,7 +147,8 @@ describe('a plan line he changed', () => {
   test('its total: the plan minus the line, plus his version', () => {
     const { view, version } = edited()
     const waiting = withKept(view.rows, { 'curd (1 packet)': { kcal: 100 } })
-    expect(mealTotal({ ...view, rows: waiting })).toMatchObject({ kcal: 450, calculating: 1 })
+    // While his version is read, the line still counts: the total doesn't move
+    expect(mealTotal({ ...view, rows: waiting })).toMatchObject({ kcal: 550, calculating: 1 })
     const read = waiting.map(r => (r.id === version.id ? rowsFromRead(r, { cat: 'sweets', kcal: 180, items: [{ name: 'Besan laddoo', kcal: 180 }] })[0] : r))
     expect(mealTotal({ ...view, rows: read })).toMatchObject({ kcal: 550 - 100 + 180, approx: true, calculating: 0 })
     expect(eatenDish({ ...view, rows: read })).toBe('Canteen rice, Dal or sabzi')
@@ -157,13 +162,13 @@ describe('a plan line he changed', () => {
     expect(changed({ ...view, rows: back })).toBe(false)
   })
 
-  test('one change with several foods: all in the line\'s place, and one put back removes them all', () => {
+  test('one change with several foods: one row in the line\'s place, and put back removes it', () => {
     const { view, version } = edited()
-    const split = view.rows.flatMap(r => (r.id === version.id
+    const read = view.rows.flatMap(r => (r.id === version.id
       ? rowsFromRead(r, { cat: 'home', kcal: 290, items: [{ name: 'Dal', kcal: 110 }, { name: 'Roti', kcal: 180 }] }) : [r]))
-    expect(split.filter(r => r.for === 'p2')).toHaveLength(2)
-    expect(inPlace(split, false).map(r => r.name ?? r.id)).toEqual(['p0', 'p1', 'Dal', 'Roti', 'p3'])
-    expect(putBack(split, 'p2')).toEqual(plannedRows(lunch))
+    expect(read.filter(r => r.for === 'p2')).toHaveLength(1)
+    expect(inPlace(read, false).map(r => r.id)).toEqual(['p0', 'p1', version.id, 'p3'])
+    expect(putBack(read, 'p2')).toEqual(plannedRows(lunch))
   })
 
   test('removing his version leaves the line struck', () => {
@@ -250,7 +255,7 @@ describe('logged before the numbers arrive', () => {
   test('offline: the row waits for the internet, with no mark', () => {
     const { version } = loggedEarly()
     expect(rowNote(version, false)).toEqual({ text: 'Waiting for internet', tone: 'wait' })
-    expect(rowNote(version, true)).toBeNull()
+    expect(rowNote(version, true, 1000)).toBeNull()
     expect(rowNote(plannedRows(lunch)[0], true)).toEqual({ text: '250–300 ml' })
   })
 })
@@ -267,7 +272,7 @@ describe('logs saved before the meal sheet', () => {
     const v = readMeal(lunch, l)
     expect(v.planOff).toBe(true)
     expect(mealTotal(v)).toMatchObject({ kcal: 700, approx: true })
-    expect(eatenDish(v)).toBe('Pizza')
+    expect(eatenDish(v)).toBe('2 slices of pizza')   // his words
   })
 
   test('"had something else" with a breakdown: one row each', () => {

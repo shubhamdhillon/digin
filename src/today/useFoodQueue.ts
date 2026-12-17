@@ -8,13 +8,25 @@
   or a plan line he crossed out (kept once in itemKcal, and on the meal's row, under the same id).
   A plan line is never his to fix: while its read has given up, the meal counts it as
   its share of the plan (meal.ts), and every time the app opens its read starts over, quietly.
+
+  Every number that comes in for his own food is remembered with its words (foods.ts), so the
+  same words later need no read.
+
+  Read-ahead: plan lines with no kept number are read in the background, one at a time, a few
+  seconds apart and only while nothing else is being read, so crossing one out later is instant.
+  These reads live only here, not in the journal. One failure, a refusal or being offline stops
+  read-ahead until the app next opens.
 */
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
-import { dropVoice, hasInflight, loadVoice, readFood, takeInflight, usableRead, type FoodRead } from '../lib/readFood'
-import { afterFailure, kindOf, RETRY_WAITS } from './retry'
+import { dropVoice, hasInflight, loadVoice, readFood, READER_VERSION, takeInflight, type FoodRead } from '../lib/readFood'
+import { afterFailure, answer, kindOf, RETRY_WAITS } from './retry'
 import type { DayLog, Extra, FoodNote, ItemKcal, Journal, MealItem, MealLog } from './log'
 import { deviceId } from './merge'
-import { rowsFromRead } from './meal'
+import { itemKey, rowsFromRead } from './meal'
+import { lessonOf, remember } from './foods'
+
+/** The gap between read-ahead reads, and after any other read */
+export const AHEAD_GAP = 4000
 
 type Note = FoodNote & { kcal?: number }
 interface Waiting { id: string; text?: string; voice: boolean; since: number; tries: number; after?: number; plan?: boolean }
@@ -68,8 +80,38 @@ export function patchPending(j: Journal, id: string, fn: <T extends Note>(n: T) 
 /** No number: it counts as nothing, and asks for one. */
 const noKcal = <T extends Note>(n: T): T => { const next = { ...n }; delete next.kcal; return next }
 
-export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journal) => void, onRead: (r: FoodRead) => void): void {
+/** Plan lines still to read ahead, in order: lines with no kept number (or read) yet, each once */
+export function aheadList(j: Pick<Journal, 'itemKcal'>, lines: string[], tried: Set<string>): string[] {
+  const seen = new Set<string>()
+  return lines.filter(t => {
+    const k = itemKey(t)
+    if (!k || seen.has(k) || tried.has(k) || j.itemKcal?.[k]) return false
+    seen.add(k)
+    return true
+  })
+}
+
+/** A number for a plan line, read ahead: kept, unless one arrived meanwhile. A read started for it since
+    (he crossed it out) takes this answer too, along with every row waiting on it. */
+export function keepAhead(j: Journal, text: string, kcal: number): Journal {
+  const key = itemKey(text)
+  const was = j.itemKcal?.[key]
+  if (was?.kcal !== undefined) return j
+  const value: ItemKcal = { kcal, from: 'reader', reader: READER_VERSION }
+  if (was?.pending) {
+    const done = patchPending(j, was.pending.id, n => { const k = { ...n, kcal }; delete k.pending; return k }, r => [{ ...stripPending(r), kcal }])
+    if (done) return { ...done, itemKcal: { ...done.itemKcal, [key]: value } }
+  }
+  return { ...j, itemKcal: { ...j.itemKcal, [key]: value } }
+}
+const stripPending = (r: MealItem): MealItem => { const n = { ...r }; delete n.pending; return n }
+
+export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journal) => void, onRead: (r: FoodRead) => void, ahead: string[] = []): void {
   const slots = useRef(new Map<string, { tries: number; next: number; after: number; busy: boolean }>())
+  // Read-ahead: what's been tried this session, the line being read, when the last read of any kind ended, and whether it has stopped
+  const aheadState = useRef({ tried: new Set<string>(), busy: '' as string, lastEnd: 0, off: false })
+  const aheadRef = useRef(ahead)
+  aheadRef.current = ahead
   const apply = useCallback((id: string, fn: <T extends Note>(n: T) => T, rows?: (r: MealItem) => MealItem[]) => {
     const next = patchPending(jRef.current, id, fn, rows)
     if (next) save(next)
@@ -90,27 +132,34 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
       // A try the sheet already started (he logged while it was reading) is taken straight away
       if (slot.busy || (Date.now() < slot.next && !hasInflight(w.id))) continue
       slot.busy = true
-      const job: Promise<FoodRead> = takeInflight(w.id)
+      // A plan line being read ahead right now: its answer will land here too
+      if (w.plan && aheadState.current.busy === itemKey(w.text ?? '')) { slot.busy = false; continue }
+      slot.busy = true
+      const job: Promise<FoodRead> = (takeInflight(w.id)
         ?? (w.voice
           ? loadVoice(w.id).then(a => { if (!a) throw new Error('gone'); return readFood({ audio: a }) })
-          : w.text?.trim() ? readFood({ text: w.text.trim() }) : Promise.reject(new Error('gone')))
-      job.then(raw => {
-        const r = usableRead(raw)
-        if (!r) {
-          apply(w.id, n => ({ ...noKcal(n), text: n.text || raw.heard, pending: { ...n.pending!, stuck: true } }))
-        } else {
-          const found = apply(w.id, n => {
-            // A plan line's kept number: just the number
-            if (!('text' in n) && !('cat' in n)) { const k = { ...n, kcal: rowsFromRead({ id: '', text: '', plan: true }, r)[0].kcal }; delete k.pending; return k }
-            const next = { ...n, cat: r.cat, kcal: r.kcal, name: r.name, text: r.heard ?? n.text, items: r.items.map(i => ({ name: i.name, kcal: i.kcal })) }
-            delete next.pending
-            return next
-          }, row => rowsFromRead(row, r))
-          if (found && !w.plan) onRead(r)
+          : w.text?.trim() ? readFood({ text: w.text.trim() }) : Promise.reject(new Error('gone'))))
+        .then(answer)   // an "ok" answer with no foods is a failed try, and tried again
+      job.then(r => {
+        const learnt: MealItem[] = []
+        const next = patchPending(jRef.current, w.id, n => {
+          // A plan line's kept number: just the number, and which reader made it
+          if (!('text' in n) && !('cat' in n)) { const k = { ...n, kcal: rowsFromRead({ id: '', text: '', plan: true }, r)[0].kcal, from: 'reader' as const, reader: READER_VERSION }; delete k.pending; return k }
+          const out = { ...n, cat: r.cat, kcal: r.kcal, name: r.name, text: r.heard ?? n.text, items: r.items.map(i => ({ name: i.name, kcal: i.kcal })) }
+          delete out.pending
+          return out
+        }, row => { const rows = rowsFromRead(row, r, w.text); learnt.push(...rows); return rows })
+        if (next) {
+          // His food's words are remembered with the number, so they need no read next time
+          const taught = learnt.reduce((j, row) => { const l = lessonOf(row, READER_VERSION); return l ? remember(j, l) : j }, next)
+          save(taught)
+          if (!w.plan) onRead(r)
         }
         if (w.voice) void dropVoice(w.id)
         slots.current.delete(w.id)
+        aheadState.current.lastEnd = Date.now()
       }).catch((e: unknown) => {
+        aheadState.current.lastEnd = Date.now()
         const step = afterFailure(kindOf(e), slot.tries, Date.now() - w.since)
         if (step.do === 'stop') {
           // Nothing left to read: he says it again. Out of tries: Retry. The recording is kept for Retry.
@@ -126,7 +175,25 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
         slot.busy = false
       })
     }
-  }, [apply, jRef, stuck])
+    readAhead()
+  }, [apply, jRef, stuck])   // eslint-disable-line react-hooks/exhaustive-deps -- readAhead reads refs only
+
+  /** One plan line read ahead, if nothing else is being read and the last read ended a few seconds ago */
+  function readAhead() {
+    const a = aheadState.current
+    if (a.off || a.busy || Date.now() - a.lastEnd < AHEAD_GAP) return
+    if ([...slots.current.values()].some(s => s.busy)) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { a.off = true; return }
+    const text = aheadList(jRef.current, aheadRef.current, a.tried)[0]
+    if (!text) return
+    const key = itemKey(text)
+    a.tried.add(key)
+    a.busy = key
+    readFood({ text: text.trim() }).then(answer).then(r => {
+      save(keepAhead(jRef.current, text, rowsFromRead({ id: '', text: '', plan: true }, r)[0].kcal!))
+    }, () => { a.off = true })   // any failure, refusal or offline: no more read-ahead until the app next opens
+      .finally(() => { a.busy = ''; a.lastEnd = Date.now() })
+  }
 
   // Plan lines whose read gave up start over every time the app opens, with no limit, quietly
   useEffect(() => {
@@ -140,8 +207,9 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
 
   // Runs on every change to the journal (cheap when nothing is waiting), on a timer, and when the phone is back
   const ids = waiting(jRef.current).map(w => w.id).join(',')
+  const more = aheadList(jRef.current, ahead, aheadState.current.tried).length > 0 && !aheadState.current.off
   useEffect(() => {
-    if (!ids) return
+    if (!ids && !more) return
     run()
     const t = window.setInterval(run, 3000)
     const wake = () => { for (const s of slots.current.values()) s.next = s.after; run() }
@@ -149,5 +217,5 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
     window.addEventListener('online', wake)
     document.addEventListener('visibilitychange', vis)
     return () => { window.clearInterval(t); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', vis) }
-  }, [ids, run])
+  }, [ids, more, run])
 }

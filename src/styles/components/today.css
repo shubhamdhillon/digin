@@ -231,6 +231,13 @@
   .sheet { bottom: max(8px, env(safe-area-inset-bottom), var(--keyboard-pad, 0px)); transition: bottom 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .sheet:has(.fs-box) { max-height: calc(100% - 60px - var(--keyboard-pad, 0px)); }
   .sheet { overscroll-behavior: contain; }
+  /* A sheet with a footer: only the body scrolls; the footer stays at the bottom, above the keyboard */
+  .sheet--fixed {
+    display: flex; flex-direction: column; overflow: hidden; padding-bottom: var(--space-4);
+    max-height: calc(100% - 60px - var(--keyboard-pad, 0px));
+  }
+  .sheet__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 calc(-1 * var(--space-5)); padding: 0 var(--space-5) var(--space-2); }
+  .sheet__foot { flex: none; padding-top: var(--space-1); }
 
   /* Closing from a button: the sheet slides down and the dim fades, like a drag-down */
   .sheets { display: contents; }

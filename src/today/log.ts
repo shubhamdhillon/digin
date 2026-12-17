@@ -12,8 +12,10 @@ export type MealStatus = 'done' | 'swap' | 'skip'
     by: the device that saved it. A recording only exists on that device, so only it can read one.
     tries: failed attempts so far (see useFoodQueue). stuck + failed: the reader kept failing, so it asks
     him to retry or enter the calories; stuck alone: the reader couldn't make out what he said. */
-/** after: don't start reading before this time (a plan line's read waits a few seconds behind his version's) */
-export interface Pending { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string; tries?: number; failed?: boolean; after?: number }
+/** since: when it was sent (the sheet waits 1 s before showing a spinner, and says "Taking longer" after 8 s).
+    after: don't start reading before this time (a plan line's read waits a few seconds behind his version's).
+    ahead: a plan line read before he needs it (read-ahead): one at a time, and it stops quietly for the session on any failure. */
+export interface Pending { id: string; since: number; voice?: boolean; stuck?: boolean; by?: string; tries?: number; failed?: boolean; after?: number; ahead?: true }
 /** What he typed or said, and how it was read. Only on food the reader estimated. */
 export interface FoodNote {
   name?: string; text?: string; items?: { name: string; kcal: number }[]
@@ -24,7 +26,7 @@ export interface FoodNote {
 export interface MealItem {
   id: string              // planned: "p0", "p1"… (its place in the plan); added: a new id
   text: string            // the plan's line as written, or his words ('' for a voice note not read yet)
-  name?: string           // added food: the reader's name for it
+  name?: string           // added food: the reader's name for it (kept for the breakdown; the row shows his words)
   plan?: true             // came from the plan
   for?: string            // his version of a plan line: the id of the line it replaces (that line is struck)
   struck?: number         // planned only: when he crossed it out
@@ -32,6 +34,11 @@ export interface MealItem {
   own?: true              // he entered the number himself, so it isn't an estimate
   cat?: FoodCat
   pending?: Pending
+  parts?: { name: string; kcal: number }[]   // the reader's breakdown when it found several foods: shown, never edited
+  x?: number              // the amount he chose, as a factor of the words that were read (or of the plan line)
+  unit?: number           // the number at x = 1, so changing the amount never compounds rounding
+  ofLine?: true           // his version made with the amount control: its number is the plan line's, times x
+  said?: string           // his words after the number, as he typed them, while the stepper shows 1 (so stepping up brings them back)
   t?: number              // last change, so two devices merge row by row
 }
 /* t is when the entry was last changed (ms since 1970), id tells the same entry
@@ -65,8 +72,27 @@ export interface DayLog {
   waterBy?: Record<string, [number, number]>
 }
 
-/** The calories of one plan line, read once when he first crosses it out, then kept for good. */
-export interface ItemKcal { kcal?: number; pending?: Pending; t?: number }
+/** Where a remembered number came from: the reader (tagged with the reader that made it, so a later
+    change to the reader can refresh it), or him. His own numbers are never replaced. */
+export type KcalFrom = 'reader' | 'him'
+
+/** The calories of one plan line: read ahead of time (or when he first crosses it out), then kept for good. */
+export interface ItemKcal { kcal?: number; pending?: Pending; from?: KcalFrom; reader?: string; t?: number }
+
+/** A food he has typed before, by its words (see foodKey in amount.ts). The same words get the same number
+    at once, with no read. Counted foods ("3 eggs") keep the number for one, so any count works. */
+export interface KnownFood {
+  words: string                // as he last wrote them
+  kcal?: number                // for those words
+  one?: number                 // for one, when the words count things
+  from?: KcalFrom
+  reader?: string
+  parts?: { name: string; kcal: number }[]
+  cat?: FoodCat
+  uses?: Record<string, number>   // times he added it, by meal (for suggestions)
+  last?: number                // last added
+  t?: number
+}
 
 export interface Journal {
   start: string                 // first scored day, yyyy-mm-dd
@@ -74,6 +100,8 @@ export interface Journal {
   days: Record<string, DayLog>
   /** Plan lines' calories, by the line's words (see itemKey in meal.ts) */
   itemKcal?: Record<string, ItemKcal>
+  /** Every food he has typed, with its number (see foods.ts) */
+  foods?: Record<string, KnownFood>
 }
 
 export type FoodCat = 'home' | 'fruit' | 'pizza' | 'burger' | 'fried' | 'sweets' | 'packaged' | 'drinks' | 'takeaway' | 'other'
