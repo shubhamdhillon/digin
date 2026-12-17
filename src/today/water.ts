@@ -42,6 +42,11 @@ export function waterOf(d: DayLog | undefined, usual: number): number {
 
 /** "1.5 of 3 L" */
 export const waterText = (ml: number, goal: number) => `${fmtLitres(ml)} of ${fmtLitres(goal)} L`
+/** "750 ml", "1 L" */
+export const mlText = (ml: number) => (ml >= 1000 ? `${fmtLitres(ml)} L` : `${ml} ml`)
+/** The toast after an add. A chip that wasn't his usual becomes it, and the toast says so. */
+export const addedText = (ml: number, after: number, goal: number, newUsual: boolean) =>
+  newUsual ? `Added ${mlText(ml)}. A tap now adds ${mlText(ml)}.` : waterText(after, goal)
 
 export const addWater = (d: DayLog, ml: number): DayLog => ({ ...d, waterMl: (d.waterMl ?? 0) + ml })
 

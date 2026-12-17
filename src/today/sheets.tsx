@@ -1,4 +1,3 @@
-import { useState } from 'react'
 /* Every sheet Today and Journey open. Copy follows the Today spec. */
 import { Sheet, SheetHead } from './Sheet'
 import { Chips, MainButton, NeedsLine, QuietLink, SecondButton } from './kit'
@@ -210,29 +209,16 @@ export function RestSheet({ owed, onClose, onYes }: { owed: { key: string; name:
 
 /* ---------- Water (hold) ---------- */
 
-/** Hold on the water tile: add another size, take away the last, or change what a tap adds */
-export function WaterSheet({ ml, goal, usual, onClose, onAdd, onRemove, onUsual }: {
+/** Hold on the water tile: a size chip adds that size once and makes it what a tap adds. Or take away the last. */
+export function WaterSheet({ ml, goal, usual, onClose, onAdd, onRemove }: {
   ml: number; goal: number; usual: Container; onClose: () => void
-  onAdd: (c: Container) => void; onRemove: () => void; onUsual: (c: Container) => void
+  onAdd: (c: Container) => void; onRemove: () => void
 }) {
-  const [picking, setPicking] = useState(false)
-  const pick = (label: string) => {
-    const c = SIZES.find(s => s.label === label)!.c
-    if (picking) onUsual(c)
-    else onAdd(c)
-  }
   return (
     <Sheet onClose={onClose} label="Water">
-      <SheetHead icon={<WaterDrop level={ml / goal} size={40} />} title="Water" line={picking ? 'A tap adds:' : `${waterText(ml, goal)} so far.`} />
-      <Chips wrap label={picking ? 'What a tap adds' : 'Add'} items={SIZES.map(s => s.label)} marked={sizeLabel(usual)} onPick={pick} />
-      {picking
-        ? <QuietLink onClick={() => setPicking(false)}>Cancel</QuietLink>
-        : (
-          <>
-            {ml > 0 && <QuietLink onClick={onRemove}>Remove last</QuietLink>}
-            <QuietLink onClick={() => setPicking(true)}>Change my usual</QuietLink>
-          </>
-        )}
+      <SheetHead icon={<WaterDrop level={ml / goal} size={40} />} title="Water" line={`${waterText(ml, goal)} so far.`} />
+      <Chips wrap label="Add" items={SIZES.map(s => s.label)} marked={sizeLabel(usual)} onPick={label => onAdd(SIZES.find(s => s.label === label)!.c)} />
+      {ml > 0 && <QuietLink onClick={onRemove}>Remove last</QuietLink>}
     </Sheet>
   )
 }

@@ -37,7 +37,7 @@ import {
 } from '../today/log'
 import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
-import { addWater, fixSizes, fmtLitres, forgetLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf, waterText } from '../today/water'
+import { addedText, addWater, fixSizes, forgetLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
 import { ICON, NAV } from '../today/palette'
 
 type SheetState =
@@ -241,13 +241,13 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
   const at = () => minutesNow(new Date())
 
   /* Water, in ml. A tap adds his usual size; the Water sheet adds the others. */
-  const drink = (key: string, ml: number) => {
+  const drink = (key: string, ml: number, newUsual = false) => {
     const usual = ctx.coach.waterUsual, goal = ctx.coach.waterGoal
     const before = waterOf(dayLog(jRef.current, key), usual)
     if (before >= goal * 2) return   // past twice the goal, a tap is a slip
     const after = before + ml
     noteAdd(key, ml)
-    change(key, d => addWater(d, ml), { text: waterText(after, goal), water: after / goal }, undefined, () => forgetLast(key))
+    change(key, d => addWater(d, ml), { text: addedText(ml, after, goal, newUsual), water: after / goal }, undefined, () => forgetLast(key))
     if (before < goal && after >= goal) light(`${key}:water`)
   }
   // Days from before water went by size get their size written once, so changing the usual never changes them
@@ -488,20 +488,23 @@ function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a:
         const key = sheet.key
         const usual = ctx.coach.waterUsual
         return <WaterSheet ml={waterOf(dayLog(j, key), usual)} goal={ctx.coach.waterGoal} usual={a.container ?? 'glass'} onClose={close}
-          onAdd={c => { close(); drink(key, usualMl(c)) }}
+          onAdd={c => {
+            const now = a.container ?? 'glass'
+            if (c !== now) {
+              // Old days keep the size they had: it's written down before the usual changes
+              const fixed = fixSizes(jRef.current, usual)
+              if (fixed) store(fixed)
+              onAnswers({ ...a, container: c })
+            }
+            close()
+            drink(key, usualMl(c), c !== now)
+          }}
           onRemove={() => {
             const ml = takeLast(key, usual)
             change(key, d => removeWater(d, ml, usual))
             close()
           }}
-          onUsual={c => {
-            // Old days keep the size they had: it's written down before the usual changes
-            const fixed = fixSizes(jRef.current, usual)
-            if (fixed) store(fixed)
-            onAnswers({ ...a, container: c })
-            close()
-            setToast({ id: Date.now(), text: `A tap now adds ${usualMl(c) >= 1000 ? `${fmtLitres(usualMl(c))} L` : `${usualMl(c)} ml`}.`, water: 1 })
-          }} />
+          />
       }
       case 'day':
         return <DaySheet ctx={ctx} dayKey={sheet.key} onClose={close}

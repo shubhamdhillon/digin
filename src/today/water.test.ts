@@ -5,7 +5,7 @@ import { buildPlan, waterGoalMl } from '../onboarding/plan'
 import { coachOf } from './plan'
 import { mergeJournal, stampJournal } from './merge'
 import { emptyDay, type DayLog, type Journal } from './log'
-import { addWater, fixSizes, fmtLitres, noteAdd, removeWater, takeLast, usualMl, waterOf, waterText } from './water'
+import { addedText, addWater, fixSizes, fmtLitres, noteAdd, removeWater, takeLast, usualMl, waterOf, waterText } from './water'
 
 const DAY = '2026-12-17'
 const OLD = '2026-12-10'
@@ -75,6 +75,22 @@ describe('remove last', () => {
   test('never below zero', () => {
     const d = addWater(emptyDay(), 250)
     expect(waterOf(removeWater(d, 1000, 250), 250)).toBe(0)
+  })
+})
+
+describe('a size chip', () => {
+  test('that is a new size: adds it once, and the toast says it is now the usual', () => {
+    expect(addedText(750, 1750, 3000, true)).toBe('Added 750 ml. A tap now adds 750 ml.')
+    expect(addedText(1000, 2000, 3000, true)).toBe('Added 1 L. A tap now adds 1 L.')
+  })
+
+  test('that is already the usual: the toast is just the total', () => {
+    expect(addedText(250, 1500, 3000, false)).toBe('1.5 of 3 L')
+  })
+
+  test('after it becomes the usual, a tap adds that size', () => {
+    const coach = coachOf(answers({ container: 'big' }))
+    expect(coach.waterUsual).toBe(1000)
   })
 })
 
