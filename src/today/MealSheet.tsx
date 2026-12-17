@@ -230,7 +230,7 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   const list = withRemoved(shown.map(r => {
     const struck = !!r.struck
     return (
-      <FoodRow key={r.id} id={r.id} name={rowName(r)} note={rowNote(r, online, now)} status={status(r)}
+      <FoodRow key={r.id} id={r.id} name={rowName(r)} note={rowNote(r, online, now, !logged)} status={status(r)}
         added={!r.plan} struck={struck} editing={edit?.id === r.id} dim={!!edit && edit.id !== r.id} onOpen={() => open(r)}
         action={r.plan && struck
           ? { kind: 'back', label: `Put ${rowName(r)} back`, onClick: () => unstrike(r.id) }

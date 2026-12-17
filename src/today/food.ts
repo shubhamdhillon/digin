@@ -1,5 +1,5 @@
-/* Off-plan food, grouped. Estimates only, so every line that uses them says "about". */
-import type { FoodCat, FoodNote, Size } from './log'
+/* Off-plan food, grouped: the icon and colour for each group, and the old quick picks' sizes (extras saved before typing). */
+import type { FoodCat, Size } from './log'
 
 export interface Cat {
   id: FoodCat
@@ -33,16 +33,3 @@ export const SIZES: { id: Size; label: string }[] = [
 ]
 
 export const catOf = (id: FoodCat) => CATS.find(c => c.id === id) ?? CATS[CATS.length - 1]
-/** The categories offered as quick picks when the reader can't be reached. */
-export const PICKS = CATS.filter(c => c.pick !== false)
-export const kcalOf = (id: FoodCat, size: Size) => catOf(id).kcal[size]
-
-/** What to call a logged food: its own name, his words while it's still being worked out, or its group. */
-export function foodName(x: FoodNote & { cat?: FoodCat }): string {
-  if (x.name) return x.name
-  if (x.pending) {
-    const t = (x.text ?? '').trim()
-    return t ? t.charAt(0).toUpperCase() + t.slice(1) : 'Voice note'
-  }
-  return catOf(x.cat ?? 'other').label
-}

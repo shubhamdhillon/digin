@@ -11,31 +11,36 @@ import { TodayView } from '../today/TodayView'
 import { Tour, type TourStep } from '../today/Tour'
 import { JourneyView } from '../today/JourneyView'
 import {
-  DaySheet, FixFoodSheet, FoodSheet, KcalSheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WorkoutSheet,
+  DaySheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WorkoutSheet,
 } from '../today/sheets'
+import { ExtrasSheet, type ExtrasActions } from '../today/ExtrasSheet'
+import { AskSheet } from '../today/AskSheet'
+import { rememberAsked, type AskAnswer } from '../today/ask'
+import { eatAsked, kcalText } from '../today/extras'
 import { Sheet, SheetButton, SheetHead } from '../today/Sheet'
 import { MealSheet, type MealActions } from '../today/MealSheet'
-import { askItemKcal, linkStruck, mealTotal, plannedRows, readMeal, SLOW_MS, withKept } from '../today/meal'
+import { askItemKcal, cap, linkStruck, mealTotal, plannedRows, readMeal, SLOW_MS, withKept } from '../today/meal'
 import { getDraft, handOver, onLearn, putDraft, resumeReads } from '../today/drafts'
 import { lessonOf, remember, used } from '../today/foods'
 import { patchPending } from '../today/useFoodQueue'
-import { catOf, foodName, SIZES } from '../today/food'
+import { catOf } from '../today/food'
 import { useFoodQueue } from '../today/useFoodQueue'
 import { useJournalSync } from '../today/useJournalSync'
-import { deviceId, stampJournal } from '../today/merge'
+import { newId, stampJournal } from '../today/merge'
 import { InstallCard } from '../today/InstallCard'
-import { dropVoice, READER_VERSION, type FoodRead } from '../lib/readFood'
-import { fmtTime, MEAL_COLOR, shortName } from '../today/plan'
+import { READER_VERSION, type FoodRead } from '../lib/readFood'
+import { MEAL_COLOR, shortName } from '../today/plan'
 import {
   addDays, dayLog, loadJournal, minutesNow, saveJournal, todayKey, withDay,
-  type DayLog, type FoodNote, type Journal, type MealLog,
+  type DayLog, type Journal, type MealLog,
 } from '../today/log'
 import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
 
 type SheetState =
   | { kind: 'meal'; key: string; id: string; startElse?: boolean }
-  | { kind: 'food'; key: string; mode: 'extra' | 'ask'; start?: string }
+  | { kind: 'extras'; key: string; adding?: boolean; focus?: string }
+  | { kind: 'ask' }
   | { kind: 'workout'; key: string }
   | { kind: 'rest'; key: string }
   | { kind: 'water'; key: string }
@@ -44,8 +49,6 @@ type SheetState =
   | { kind: 'walk'; key: string }
   | { kind: 'plus' }
   | { kind: 'night'; key: string; mealId?: string }
-  | { kind: 'extra'; key: string; index: number }
-  | { kind: 'kcal'; key: string; index: number }
 
 interface ToastMsg { text: string; icon?: ArtName; color?: string; water?: number }
 interface Toast extends ToastMsg { undo?: () => void; id: number }
@@ -169,7 +172,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   sheetRef.current = sheet
   const onRead = useCallback((r: FoodRead) => {
     if (sheetRef.current) return   // never over a sheet's buttons; the tile has updated anyway
-    setToast({ id: Date.now(), text: `${r.name ?? 'Food'} · about ${Math.round(r.kcal / 10) * 10} cal`, icon: catOf(r.cat).icon, color: catOf(r.cat).color })
+    setToast({ id: Date.now(), text: `${r.name ?? 'Food'} · ${kcalText(r.kcal)}`, icon: catOf(r.cat).icon, color: catOf(r.cat).color })
   }, [])
   // The week's plan lines, today's first, read ahead so crossing one out is instant
   const aheadLines = useMemo(() => {
@@ -268,7 +271,6 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     putDraft(who, key, id, null)
     change(key, d => ({ ...d, meals: { ...d.meals, [id]: { status: 'skip', at: at() } } }), { text: `${mealName(key, id)} skipped`, ...mealIcon(key, id) })
   }
-  const laterMsg = (): ToastMsg => ({ text: navigator.onLine === false ? "Saved. Calories will show once you're online." : 'Saved. Calculating calories.', icon: 'fork-knife', color: '#A19FAB' })
   /** A read kept in the log (a meal's row, an old meal, an extra, a plan line) tries again from the start (see useFoodQueue). */
   const retryById = (id: string) => {
     const next = patchPending(jRef.current, id, n => {
@@ -297,24 +299,26 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
       return { rows: v.rows, planOff: v.planOff }
     },
   })
-  /* Extras the reader couldn't finish */
-  type Spot = { key: string; index: number }
-  type Note = FoodNote & { kcal?: number }
-  const noteAt = (p: Spot): Note | undefined => dayLog(jRef.current, p.key).extras[p.index]
-  const editNote = (p: Spot, fn: <T extends Note>(n: T) => T, msg?: ToastMsg) =>
-    change(p.key, d => ({ ...d, extras: d.extras.map((x, k) => (k === p.index ? fn(x) : x)) }), msg)
-  /** Retry needs his words, or the recording, which is only on the phone that recorded it */
-  const canRetry = (n: Note) => !!n.text?.trim() || (!!n.pending?.voice && (!n.pending.by || n.pending.by === deviceId()))
-  /** A fresh round of tries (see useFoodQueue) */
-  const retryFood = (p: Spot) => editNote(p, n => {
-    const was = n.pending!
-    return { ...n, pending: { id: was.id, since: Date.now(), ...(was.voice ? { voice: true } : {}), ...(was.by ? { by: was.by } : {}) } }
-  }, laterMsg())
-  const enterKcal = (p: Spot, kcal: number) => {
-    const n = noteAt(p)
-    if (n?.pending?.voice) void dropVoice(n.pending.id)
-    editNote(p, x => { const next = { ...x, kcal }; delete next.pending; return next },
-      { text: `${n ? foodName(n) : 'Food'} · ${kcal.toLocaleString('en-IN')} cal`, icon: 'fork-knife', color: '#A19FAB' })
+  /* Extras: a meal with no plan, every change saved straight away */
+  const extrasAct: ExtrasActions = { current: () => jRef.current, save: commit, retry: retryById, at }
+  /** Opens the Extras sheet. Extras saved before they had ids get them first, so each row can be changed. */
+  const openExtras = (key: string, s: { adding?: boolean; index?: number }) => {
+    const d = dayLog(jRef.current, key)
+    let extras = d.extras
+    if (extras.some(x => !x.id)) {
+      extras = extras.map(x => (x.id ? x : { ...x, id: newId() }))
+      commit(withDay(jRef.current, key, day => ({ ...day, extras })))
+    }
+    const focus = s.index !== undefined ? extras[s.index]?.id : undefined
+    setSheet({ kind: 'extras', key, ...(s.adding ? { adding: true } : {}), ...(focus ? { focus } : {}) })
+  }
+  /** Can I eat this: "I'll eat it" adds it to today's extras */
+  const eat = (a: AskAnswer) => {
+    commit(eatAsked(jRef.current, today, a, at()))
+    close()
+    setToast({ id: Date.now(), text: `${cap(a.words)} · ${kcalText(a.kcal, a.own)}`, icon: catOf(a.cat ?? 'other').icon, color: catOf(a.cat ?? 'other').color })
+    // Bring the new tile into view, so he sees where it went
+    window.setTimeout(() => { const el = document.querySelector('.home__scroll'); el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) }, 260)
   }
 
   const dismiss = (key: string, id: string) => change(key, d => ({ ...d, dismissed: [...(d.dismissed ?? []), id] }))
@@ -371,7 +375,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     dayTap: (key: string) => setSheet({ kind: 'day', key }),
     exitFill: () => navigate('back', () => setFillKey(null)),
     openJourney: () => navigate('forward', () => setTab('journey')),
-    extraOpen: (index: number) => setSheet({ kind: 'extra', key: viewKey, index }),
+    extraOpen: (index: number) => openExtras(viewKey, { index }),
   }
 
   /* The night question, and the morning after. Only when nothing else is open. */
@@ -424,22 +428,14 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
       case 'meal':
         return <MealSheet key={`${sheet.key}:${sheet.id}`} ctx={ctx} who={who} dayKey={sheet.key} mealId={sheet.id} startElse={sheet.startElse}
           onClose={close} act={mealAct(sheet.key, sheet.id)} />
-      case 'kcal': {
-        const n = noteAt(sheet)
-        if (!n) return null
-        return <KcalSheet name={foodName(n).toLowerCase()}
-          onClose={close} onSave={kcal => { enterKcal(sheet, kcal); close() }} />
-      }
-      case 'food':
-        return <FoodSheet ctx={ctx} mode={sheet.mode} start={sheet.start}
-          onClose={close}
-          onPick={f => {
-            change(sheet.key, d => ({ ...d, extras: [...d.extras, { ...f, at: at() }] }),
-              f.pending ? laterMsg() : { text: `${f.name ?? 'Extra'} logged`, icon: catOf(f.cat).icon, color: catOf(f.cat).color })
-            // Bring the new tile into view, so he sees where it went
-            window.setTimeout(() => { const el = document.querySelector('.home__scroll'); el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) }, 260)
+      case 'extras':
+        return <ExtrasSheet j={j} dayKey={sheet.key} adding={sheet.adding} focus={sheet.focus} act={extrasAct}
+          onClose={reading => {
             close()
+            if (reading) setToast({ id: Date.now(), text: 'Logged. Calculating calories.', icon: 'cookie', color: '#C98A4E' })
           }} />
+      case 'ask':
+        return <AskSheet ctx={ctx} onClose={close} onAnswer={a => store(rememberAsked(jRef.current, a))} onEat={eat} />
       case 'workout': {
         const e = evalDay(ctx, sheet.key)
         if (!e.plan.workout) {
@@ -479,45 +475,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
         return <WalkSheet ctx={ctx} dayKey={sheet.key} onClose={close}
           onLog={min => { change(sheet.key, d => ({ ...d, walks: [...d.walks, { min, at: at() }] }), { text: `${min} min walk logged`, icon: 'sneaker-move', color: '#1AB18E' }); close() }} />
       case 'plus':
-        return <PlusSheet onClose={close} onExtra={() => setSheet({ kind: 'food', key: today, mode: 'extra' })} onAsk={() => setSheet({ kind: 'food', key: today, mode: 'ask' })} />
-      case 'extra': {
-        const x = dayLog(j, sheet.key).extras[sheet.index]
-        if (!x) return null
-        const c = catOf(x.cat)
-        const name = foodName(x)
-        const remove = () => {
-          change(sheet.key, d => ({ ...d, extras: d.extras.filter((_, k) => k !== sheet.index) }), { text: `${x.name ?? 'Extra'} removed`, icon: c.icon, color: c.color })
-          if (x.pending?.voice) void dropVoice(x.pending.id)
-        }
-        // The reader couldn't finish it: retry, say it again, or enter the calories
-        if (x.pending?.stuck) {
-          const p = { key: sheet.key, index: sheet.index }
-          return <FixFoodSheet icon={<Art name={c.icon} color={c.color} size={40} />} label={name} note={x} canRetry={canRetry(x)}
-            onClose={close}
-            onRetry={() => { retryFood(p); close() }}
-            onAgain={() => {
-              commit(withDay(jRef.current, sheet.key, d => ({ ...d, extras: d.extras.filter((_, k) => k !== sheet.index) })))
-              setSheet({ kind: 'food', key: sheet.key, mode: 'extra', start: x.text })
-            }}
-            onKcal={() => setSheet({ kind: 'kcal', ...p })}
-            onRemove={() => { remove(); close() }} />
-        }
-        return (
-          <Sheet onClose={close} label={name}>
-            <SheetHead icon={<Art name={c.icon} color={c.color} size={40} />} title={name}
-              line={x.pending ? `Calculating calories. Logged at ${fmtTime(x.at % 1440)}.`
-                : x.name ? `About ${Math.round((x.kcal ?? 0) / 10) * 10} calories, logged at ${fmtTime(x.at % 1440)}.`
-                : `${SIZES[x.size ?? 1].label}, logged at ${fmtTime(x.at % 1440)}.`} />
-            {x.items && x.items.length > 1 && (
-              <div className="ds-rows fs-items">
-                {x.items.map((i, k) => <div key={k} className="ds-row"><b>{i.name}</b><span>{i.kcal.toLocaleString('en-IN')}</span></div>)}
-              </div>
-            )}
-            <SheetButton kind="main" onClick={() => { remove(); close() }}>Remove it</SheetButton>
-            <SheetButton kind="quiet" onClick={close}>Keep it</SheetButton>
-          </Sheet>
-        )
-      }
+        return <PlusSheet onClose={close} onExtra={() => openExtras(today, { adding: true })} onAsk={() => setSheet({ kind: 'ask' })} />
       case 'night': {
         const key = sheet.key, id = sheet.mealId
         return <NightSheet ctx={ctx} dayKey={key} mealId={id} onClose={() => { dismiss(key, id ?? 'workout'); close() }}

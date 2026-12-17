@@ -36,8 +36,8 @@ export function FoodRow({ id, name, note, status, added, struck, editing, dim, o
   id: string; name: string; note?: { text: string; tone?: string } | null; status: RowStatus
   added?: boolean; struck?: boolean; editing?: boolean; dim?: boolean
   onOpen: () => void
-  /** The cross removes (or crosses out); the arrow puts a crossed-out line back */
-  action: { kind: 'cross' | 'back'; label: string; onClick: () => void }
+  /** The cross removes (or crosses out); the arrow puts a crossed-out line back. None: nothing on the right. */
+  action?: { kind: 'cross' | 'back'; label: string; onClick: () => void }
 }) {
   const cls = ['kit-row', struck && 'is-struck', editing && 'is-editing', dim && 'is-dim'].filter(Boolean).join(' ')
   return (
@@ -50,9 +50,11 @@ export function FoodRow({ id, name, note, status, added, struck, editing, dim, o
         : status === 'needs' ? <WarnIcon />
         : status ? <span className="kit-num">{status.own ? '' : '~'}{status.kcal.toLocaleString('en-IN')}</span>
         : null}
-      <button type="button" className="kit-icon" aria-label={action.label} onClick={action.onClick}>
-        {action.kind === 'back' ? <BackIcon /> : <CrossIcon />}
-      </button>
+      {action && (
+        <button type="button" className="kit-icon" aria-label={action.label} onClick={action.onClick}>
+          {action.kind === 'back' ? <BackIcon /> : <CrossIcon />}
+        </button>
+      )}
     </div>
   )
 }
@@ -148,6 +150,11 @@ export function MainButton({ onClick, disabled, children }: { onClick: () => voi
 /** Every other choice: a quiet text link */
 export function QuietLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return <button className="kit-link" onClick={onClick}>{children}</button>
+}
+
+/** A quiet line of text on the sheet */
+export function QuietLine({ children }: { children: ReactNode }) {
+  return <p className="kit-quiet">{children}</p>
 }
 
 /** The quiet line above the main button: what still needs calories */

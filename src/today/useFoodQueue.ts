@@ -29,6 +29,7 @@ import type { DayLog, Extra, FoodNote, ItemKcal, Journal, MealItem, MealLog } fr
 import { deviceId } from './merge'
 import { itemKey, lineAnswer, rowsFromRead } from './meal'
 import { lessonOf, remember } from './foods'
+import { extraRow } from './extras'
 
 /** The gap between read-ahead reads, and after any other read */
 export const AHEAD_GAP = 4000
@@ -154,6 +155,8 @@ export function useFoodQueue(jRef: MutableRefObject<Journal>, save: (next: Journ
           if (!('text' in n) && !('cat' in n)) { const k = { ...n, kcal: rowsFromRead({ id: '', text: '', plan: true }, r)[0].kcal, from: 'reader' as const, reader: READER_VERSION }; delete k.pending; return k }
           const out = { ...n, cat: r.cat, kcal: r.kcal, name: r.name, text: r.heard ?? n.text, items: r.items.map(i => ({ name: i.name, kcal: i.kcal })) }
           delete out.pending
+          // An extra's words are remembered too, like food added to a meal
+          if (!('status' in out)) learnt.push(extraRow(out as unknown as Extra))
           return out
         }, row => { const rows = rowsFromRead(row, r, w.text); learnt.push(...rows); return rows })
         if (next) {

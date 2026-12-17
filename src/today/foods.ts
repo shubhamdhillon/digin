@@ -30,6 +30,8 @@ export function lookup(j: Pick<Journal, 'foods' | 'itemKcal'>, words: string): K
 }
 
 export interface Learn {
+  /** Only asked about: remembered for next time, but not eaten, so it isn't suggested */
+  asked?: boolean
   words: string
   kcal: number
   from: 'reader' | 'him'
@@ -56,6 +58,9 @@ export function remember(j: Journal, l: Learn): Journal {
   else delete next.parts
   if (l.cat) next.cat = l.cat
   if (!c) delete next.one
+  // Asked about for the first time: kept back from suggestions. Anything else he does with it lets it in.
+  if (l.asked && !was) next.asked = true
+  else if (!l.asked) delete next.asked
   return { ...j, foods: { ...j.foods, [key]: next } }
 }
 
@@ -64,6 +69,7 @@ export function used(j: Journal, words: string, meal: string, now = Date.now()):
   const key = foodKey(words)
   const was = j.foods?.[key]
   const next: KnownFood = { ...(was ?? { words: words.trim() }), uses: { ...was?.uses, [meal]: (was?.uses?.[meal] ?? 0) + 1 }, last: now }
+  delete next.asked
   return { ...j, foods: { ...j.foods, [key]: next } }
 }
 
@@ -82,13 +88,14 @@ export function lessonOf(r: MealItem, reader?: string): Learn | null {
  * Foods for the suggestion line.
  * Nothing typed: up to three foods he has added to this meal most often. Typing: foods he has logged whose words match
  * (words that start with what he typed first, then the ones he uses most).
- * Only foods with a number, and never one already on this meal's list.
+ * Only foods with a number, never one already on this meal's list, and never one he only asked about.
+ * meal: a meal's id, or EXTRAS for the Extras sheet.
  */
 export function suggest(j: Pick<Journal, 'foods'>, meal: string, typed: string, onList: string[]): KnownFood[] {
   const listed = new Set(onList.map(foodKey))
   const q = typed.trim().toLowerCase()
   const all = Object.entries(j.foods ?? {})
-    .filter(([k, f]) => (f.kcal !== undefined || f.one !== undefined) && !listed.has(k))
+    .filter(([k, f]) => (f.kcal !== undefined || f.one !== undefined) && !f.asked && !listed.has(k))
     .map(([, f]) => f)
   if (!q) {
     return all.filter(f => (f.uses?.[meal] ?? 0) > 0)

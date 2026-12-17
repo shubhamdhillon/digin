@@ -34,7 +34,7 @@ export function splitItem(text: string): { name: string; amount?: string } {
   return { name: text.trim() }
 }
 
-const cap = (t: string) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
+export const cap = (t: string) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
 
 /** What a row is called: a plan line's name (its amount goes under it), or his own words.
     A version of a plan line made with the amount control reads like the line. */
@@ -308,11 +308,12 @@ export const QUIET_MS = 1000
 
 /** A row's second line: his offline food waits for the internet, his food that couldn't be read
     needs calories, a slow read says he can log now, and otherwise the amount. */
-export function rowNote(r: MealItem, online: boolean, now = Date.now()): { text: string; tone?: 'needs' | 'wait' | 'quiet' } | null {
+/** canLog: whether he can still log (a meal not logged yet). Food already logged, like an extra, says only "Taking longer." */
+export function rowNote(r: MealItem, online: boolean, now = Date.now(), canLog = true): { text: string; tone?: 'needs' | 'wait' | 'quiet' } | null {
   const s = rowState(r, now)
   if (!r.plan && s === 'needs') return { text: 'Needs calories', tone: 'needs' }
   if (r.pending && !r.pending.stuck && !online) return { text: 'Waiting for internet', tone: 'wait' }
-  if (!r.plan && r.pending && !r.pending.stuck && now - r.pending.since >= SLOW_MS) return { text: 'Taking longer. You can log now.', tone: 'wait' }
+  if (!r.plan && r.pending && !r.pending.stuck && now - r.pending.since >= SLOW_MS) return { text: canLog ? 'Taking longer. You can log now.' : 'Taking longer.', tone: 'wait' }
   const amount = rowAmount(r)
   if (amount) return { text: amount }
   // One send with several foods: their names, quietly

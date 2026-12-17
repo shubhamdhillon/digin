@@ -159,6 +159,8 @@ export function mergeFood(a: KnownFood | undefined, b: KnownFood | undefined): K
   const out: KnownFood = { ...win, last: Math.max(a.last ?? 0, b.last ?? 0) || undefined }
   if (Object.keys(uses).length) out.uses = uses
   if (!out.last) delete out.last
+  // Logged on either device: no longer only asked about
+  if (out.uses || !a.asked || !b.asked) delete out.asked
   return out
 }
 

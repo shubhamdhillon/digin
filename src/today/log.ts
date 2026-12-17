@@ -55,7 +55,10 @@ export interface MealLog extends FoodNote {
 }
 export interface WorkoutLog { status: 'done' | 'skip' | 'excused' | 'planned'; at?: number; makeupFor?: string; t?: number }
 /** kcal is missing while it's being read, or when it needs calories: it counts as nothing. */
-export interface Extra extends FoodNote { cat: FoodCat; size?: Size; kcal?: number; at: number; id?: string; t?: number }
+/** Food on top of the plan. Shown and changed as rows in the Extras sheet (extras.ts), like food added to a meal.
+    own: he gave the number himself. x, unit: an amount he changed, as on a meal's row.
+    size: an old quick pick, from before extras were typed. */
+export interface Extra extends FoodNote { cat: FoodCat; size?: Size; kcal?: number; own?: true; x?: number; unit?: number; at: number; id?: string; t?: number }
 export interface Walk { min: number; at: number; id?: string; t?: number }
 
 export interface DayLog {
@@ -91,6 +94,7 @@ export interface KnownFood {
   cat?: FoodCat
   uses?: Record<string, number>   // times he added it, by meal (for suggestions)
   last?: number                // last added
+  asked?: true                 // only asked about ("Can I eat this?"), never logged: not a suggestion until he logs it
   t?: number
 }
 
