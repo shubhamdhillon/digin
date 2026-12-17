@@ -145,7 +145,3 @@ export function SheetHead({ icon, title, line }: { icon?: ReactNode; title: stri
     </div>
   )
 }
-
-export function SheetButton({ kind = 'second', onClick, children }: { kind?: 'main' | 'second' | 'quiet'; onClick: () => void; children: ReactNode }) {
-  return <button className={`sheet-btn sheet-btn--${kind}`} onClick={onClick}>{children}</button>
-}

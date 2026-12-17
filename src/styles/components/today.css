@@ -255,14 +255,7 @@
     font-size: 16px; font-weight: 800; padding: 16px; margin-top: 10px;
   }
   .sheet-btn--main { background: var(--lav); color: var(--on-action); }
-  .sheet-btn--second { background: #25242A; color: var(--t1); }
-  .sheet-btn--quiet { background: transparent; color: var(--t2); padding: 12px; }
   .sheet-btn:disabled { opacity: 0.4; }
-  .sheet-btn.is-busy { opacity: 1; position: relative; color: transparent; }
-  .sheet-btn.is-busy::after {
-    content: ''; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px;
-    border-radius: 50%; border: 2.5px solid var(--on-action); border-right-color: transparent; animation: spin 700ms linear infinite;
-  }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   .ws-moves { margin-bottom: 6px; }
@@ -273,10 +266,11 @@
   .ds-top__date { font-size: 13px; font-weight: 800; color: var(--t3); }
   .ds-top__title { font-size: 22px; font-weight: 900; margin-top: 2px; }
   .ds-line { font-size: 15.5px; font-weight: 700; color: var(--t1); line-height: 1.4; margin: 6px 2px 14px; }
-  .ds-rows { background: #141317; border-radius: 18px; padding: 2px 14px; }
+  /* Lists sit straight on the sheet, with a faint line between rows */
+  .ds-rows { padding: 0 var(--space-1); }
   .ds-row, .ws-row {
     display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
-    padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    padding: 11px 0; border-bottom: 1px solid var(--rule);
   }
   .ds-row:last-child, .ws-row:last-child { border-bottom: 0; }
   .ds-row b, .ws-row b { font-size: 15px; font-weight: 800; }
@@ -289,21 +283,12 @@
   .ds-note { font-size: 14px; font-weight: 700; color: var(--t2); line-height: 1.45; margin: 10px 2px 2px; }
   .ws-head { margin-bottom: 4px; }
 
-  .ms-dish { background: #232228; border-radius: 16px; padding: 14px; margin-bottom: 6px; }
-  .ms-dish b { display: block; font-size: 15px; font-weight: 800; }
-  .ms-dish span { display: block; font-size: 13px; font-weight: 700; color: var(--t3); margin-top: 3px; line-height: 1.4; }
 
-  /* Pickers */
-  .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .choice-list { display: flex; flex-direction: column; gap: 10px; }
-  .choice {
-    background: #25242A; border-radius: 18px; padding: 18px 16px;
-    font-size: 16px; font-weight: 800; text-align: center;
-  }
-  .choice--row { text-align: left; }
-  .choice:active, .plus-row:active { transform: scale(0.98); }
-  .plus-rows { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
-  .plus-row { display: flex; align-items: center; gap: 14px; background: #25242A; border-radius: 18px; padding: 16px; text-align: left; }
+  /* The plus sheet: two rows straight on the sheet, with a faint line between them */
+  .plus-rows { display: flex; flex-direction: column; margin-top: var(--space-1); }
+  .plus-row { display: flex; align-items: center; gap: 14px; padding: var(--space-4) var(--space-1); text-align: left; border-bottom: 1px solid var(--rule); }
+  .plus-row:last-child { border-bottom: 0; }
+  .plus-row:active { opacity: 0.7; }
   .plus-row b { display: block; font-size: 16px; font-weight: 800; }
   .plus-row em { display: block; font-style: normal; font-size: 13px; font-weight: 700; color: var(--t3); margin-top: 2px; }
 

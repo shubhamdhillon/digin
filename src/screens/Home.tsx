@@ -17,7 +17,8 @@ import { ExtrasSheet, type ExtrasActions } from '../today/ExtrasSheet'
 import { AskSheet } from '../today/AskSheet'
 import { rememberAsked, type AskAnswer } from '../today/ask'
 import { eatAsked, kcalText } from '../today/extras'
-import { Sheet, SheetButton, SheetHead } from '../today/Sheet'
+import { Sheet, SheetHead } from '../today/Sheet'
+import { MainButton, QuietLink } from '../today/kit'
 import { MealSheet, type MealActions } from '../today/MealSheet'
 import { askItemKcal, cap, linkStruck, mealTotal, plannedRows, readMeal, SLOW_MS, withKept } from '../today/meal'
 import { getDraft, handOver, onLearn, putDraft, resumeReads } from '../today/drafts'
@@ -38,7 +39,7 @@ import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
 
 type SheetState =
-  | { kind: 'meal'; key: string; id: string; startElse?: boolean }
+  | { kind: 'meal'; key: string; id: string }
   | { kind: 'extras'; key: string; adding?: boolean; focus?: string }
   | { kind: 'ask' }
   | { kind: 'workout'; key: string }
@@ -426,7 +427,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     if (!sheet) return null
     switch (sheet.kind) {
       case 'meal':
-        return <MealSheet key={`${sheet.key}:${sheet.id}`} ctx={ctx} who={who} dayKey={sheet.key} mealId={sheet.id} startElse={sheet.startElse}
+        return <MealSheet key={`${sheet.key}:${sheet.id}`} ctx={ctx} who={who} dayKey={sheet.key} mealId={sheet.id}
           onClose={close} act={mealAct(sheet.key, sheet.id)} />
       case 'extras':
         return <ExtrasSheet j={j} dayKey={sheet.key} adding={sheet.adding} focus={sheet.focus} act={extrasAct}
@@ -442,8 +443,8 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
           return (
             <Sheet onClose={close} label="Back to a rest day?">
               <SheetHead icon={<Art name="zzz" color="#9C88FF" size={40} />} title="Back to a rest day?" line={e.log.workout?.status === 'done' ? 'This removes the session you logged.' : 'No session today, then.'} />
-              <SheetButton kind="main" onClick={() => { workoutSet(sheet.key, null); close() }}>Yes, rest today</SheetButton>
-              <SheetButton kind="quiet" onClick={close}>Cancel</SheetButton>
+              <MainButton onClick={() => { workoutSet(sheet.key, null); close() }}>Yes, rest today</MainButton>
+              <QuietLink onClick={close}>Cancel</QuietLink>
             </Sheet>
           )
         }
@@ -480,7 +481,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
         const key = sheet.key, id = sheet.mealId
         return <NightSheet ctx={ctx} dayKey={key} mealId={id} onClose={() => { dismiss(key, id ?? 'workout'); close() }}
           onAte={() => { if (id) mealDone(key, id); close() }}
-          onElse={() => id && setSheet({ kind: 'meal', key, id, startElse: true })}
+          onDifferent={() => id && setSheet({ kind: 'meal', key, id })}
           onSkip={() => { if (id) mealSkip(key, id); close() }}
           onLater={() => { dismiss(key, id ?? 'workout'); close() }}
           onTrained={() => { workoutSet(key, 'done', `${workoutName(key)} done`); close() }}

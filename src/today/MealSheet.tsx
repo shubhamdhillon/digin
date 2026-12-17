@@ -52,8 +52,8 @@ export interface MealActions {
   current: () => Rows | null
 }
 
-export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }: {
-  ctx: Ctx; who: string; dayKey: string; mealId: string; startElse?: boolean; onClose: () => void; act: MealActions
+export function MealSheet({ ctx, who, dayKey, mealId, onClose, act }: {
+  ctx: Ctx; who: string; dayKey: string; mealId: string; onClose: () => void; act: MealActions
 }) {
   const e = evalDay(ctx, dayKey)
   const m = e.plan.meals.find(x => x.id === mealId)
@@ -140,17 +140,11 @@ export function MealSheet({ ctx, who, dayKey, mealId, startElse, onClose, act }:
   // While the field is open, the first tap anywhere outside it saves and closes the field only
   useTapAway(barOpen, closeBar)
 
-  // "Something else" from the night question: every plan line crossed out, and Add item open
+  // Food added to the draft that was still being read when the sheet closed: carry on
   const started = useRef(false)
   useEffect(() => {
     if (started.current) return
     started.current = true
-    if (startElse && !logged) {
-      const v = struckAll({ rows: fresh().rows, planOff: true })
-      for (const r of v.rows) if (r.plan && r.struck) act.askKcal(r.text)
-      commit(v.rows, { typing: draft?.typing ?? '', edit: undefined })
-    }
-    // Food added to the draft that was still being read when the sheet closed: carry on
     if (!logged) for (const r of draft?.rows ?? []) if (r.pending && !r.pending.stuck) readRow(who, r)
   })
 

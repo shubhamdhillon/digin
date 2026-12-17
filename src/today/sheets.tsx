@@ -1,5 +1,6 @@
 /* Every sheet Today and Journey open. Copy follows the Today spec. */
-import { Sheet, SheetButton, SheetHead } from './Sheet'
+import { Sheet, SheetHead } from './Sheet'
+import { Chips, MainButton, QuietLink } from './kit'
 import { Art, WaterDrop } from './Art'
 import { DaySquare } from './Week'
 import { catOf } from './food'
@@ -91,10 +92,10 @@ export function DaySheet({ ctx, dayKey, onClose, onWalk, onFill }: { ctx: Ctx; d
       {e.state === 'none' && dayKey === addDays(ctx.today, -1) && (
         <>
           <p className="ds-back">Remember what you ate?</p>
-          <SheetButton kind="main" onClick={onFill}>Fill it in</SheetButton>
+          <MainButton onClick={onFill}>Fill it in</MainButton>
         </>
       )}
-      {back && <SheetButton kind="main" onClick={onWalk}>Log a walk</SheetButton>}
+      {back && <MainButton onClick={onWalk}>Log a walk</MainButton>}
     </Sheet>
   )
 }
@@ -157,8 +158,8 @@ export function WorkoutSheet({ ctx, dayKey, onClose, onDone, onSkip, onExcuse, o
       <Sheet onClose={onClose} label={name}>
         <SheetHead icon={<Art name="barbell" color="#F2552C" size={40} />} title={name}
           line={w.status === 'done' ? 'Marked as done.' : w.status === 'skip' ? 'Marked as skipped.' : 'Marked as not feeling well.'} />
-        <SheetButton kind="main" onClick={onUndo}>{w.status === 'done' ? 'Not done yet' : 'Undo that'}</SheetButton>
-        <SheetButton kind="quiet" onClick={onClose}>Cancel</SheetButton>
+        <MainButton onClick={onUndo}>{w.status === 'done' ? 'Not done yet' : 'Undo that'}</MainButton>
+        <QuietLink onClick={onClose}>Cancel</QuietLink>
       </Sheet>
     )
   }
@@ -174,9 +175,9 @@ export function WorkoutSheet({ ctx, dayKey, onClose, onDone, onSkip, onExcuse, o
           })}
         </div>
       )}
-      <SheetButton kind="main" onClick={onDone}>I trained</SheetButton>
-      <SheetButton onClick={onSkip}>Skip it today</SheetButton>
-      <SheetButton kind="quiet" onClick={onExcuse}>I'm not feeling well</SheetButton>
+      <MainButton onClick={onDone}>I trained</MainButton>
+      <QuietLink onClick={onSkip}>Skip it today</QuietLink>
+      <QuietLink onClick={onExcuse}>I'm not feeling well</QuietLink>
     </Sheet>
   )
 }
@@ -191,8 +192,8 @@ export function RestSheet({ owed, onClose, onYes }: { owed: { key: string; name:
         title={owed ? 'Up for a workout?' : 'Feel like training?'}
         line={owed ? `You skipped ${owed.name} on ${dayName(owed.key)}. Today works for it too.` : 'It\'s a rest day. An extra session still counts.'}
       />
-      <SheetButton kind="main" onClick={onYes}>Yes, train today</SheetButton>
-      <SheetButton onClick={onClose}>No, I'll rest</SheetButton>
+      <MainButton onClick={onYes}>Yes, train today</MainButton>
+      <QuietLink onClick={onClose}>No, I'll rest</QuietLink>
     </Sheet>
   )
 }
@@ -203,21 +204,21 @@ export function WaterSheet({ n, goal, word, onClose, onRemove }: { n: number; go
   return (
     <Sheet onClose={onClose} label="Water">
       <SheetHead icon={<WaterDrop level={n / goal} size={40} />} title="Water" line={`${n} of ${goal} ${goal === 1 ? word[0] : word[1]} so far.`} />
-      {n > 0 && <SheetButton kind="main" onClick={onRemove}>Remove one {word[0]}</SheetButton>}
-      <SheetButton kind="quiet" onClick={onClose}>Cancel</SheetButton>
+      {n > 0 && <MainButton onClick={onRemove}>Remove one {word[0]}</MainButton>}
+      <QuietLink onClick={onClose}>Cancel</QuietLink>
     </Sheet>
   )
 }
 
 /* ---------- Walk ---------- */
 
+const WALKS = [10, 15, 20, 30]
+
 export function WalkSheet({ ctx, dayKey, onClose, onLog }: { ctx: Ctx; dayKey: string; onClose: () => void; onLog: (min: number) => void }) {
   return (
     <Sheet onClose={onClose} label="How long did you walk?">
       <SheetHead icon={<Art name="sneaker-move" color="#1AB18E" size={40} />} title="How long did you walk?" line={`${relDay(ctx, dayKey)}, at a brisk pace.`} />
-      <div className="choice-grid">
-        {[10, 15, 20, 30].map(m => <button key={m} className="choice" onClick={() => onLog(m)}>{m} min</button>)}
-      </div>
+      <Chips wrap label="How long" items={WALKS.map(m => `${m} min`)} onPick={s => onLog(parseInt(s, 10))} />
     </Sheet>
   )
 }
@@ -243,8 +244,8 @@ export function PlusSheet({ onClose, onExtra, onAsk }: { onClose: () => void; on
 
 /* ---------- The night question ---------- */
 
-export function NightSheet({ ctx, dayKey, mealId, onClose, onAte, onElse, onSkip, onLater, onTrained, onSkipWorkout, onUnwell }: {
-  ctx: Ctx; dayKey: string; mealId?: string; onClose: () => void; onAte: () => void; onElse: () => void; onSkip: () => void; onLater: () => void
+export function NightSheet({ ctx, dayKey, mealId, onClose, onAte, onDifferent, onSkip, onLater, onTrained, onSkipWorkout, onUnwell }: {
+  ctx: Ctx; dayKey: string; mealId?: string; onClose: () => void; onAte: () => void; onDifferent: () => void; onSkip: () => void; onLater: () => void
   onTrained: () => void; onSkipWorkout: () => void; onUnwell: () => void
 }) {
   const e = evalDay(ctx, dayKey)
@@ -254,10 +255,10 @@ export function NightSheet({ ctx, dayKey, mealId, onClose, onAte, onElse, onSkip
     return (
       <Sheet onClose={onClose} label="Did you train?">
         <SheetHead icon={<Art name="barbell" color="#F2552C" size={40} />} title={last ? 'Did you train yesterday?' : 'Did you train today?'} line={`${name} was planned.`} />
-        <SheetButton kind="main" onClick={onTrained}>Yes, I did</SheetButton>
-        <SheetButton onClick={onSkipWorkout}>I skipped it</SheetButton>
-        <SheetButton onClick={onUnwell}>I wasn't feeling well</SheetButton>
-        <SheetButton kind="quiet" onClick={onLater}>Not now</SheetButton>
+        <MainButton onClick={onTrained}>Yes, I did</MainButton>
+        <QuietLink onClick={onSkipWorkout}>I skipped it</QuietLink>
+        <QuietLink onClick={onUnwell}>I wasn't feeling well</QuietLink>
+        <QuietLink onClick={onLater}>Not now</QuietLink>
       </Sheet>
     )
   }
@@ -269,10 +270,10 @@ export function NightSheet({ ctx, dayKey, mealId, onClose, onAte, onElse, onSkip
       <SheetHead icon={<Art name={m.icon} color={MEAL_COLOR[m.icon]} size={40} />}
         title={last ? `Did you have ${lower(m.name)} last night?` : `Did you have ${lower(m.name)}?`}
         line={last ? 'Yesterday closes once you answer.' : left <= 1 ? 'It\'s the last thing left today.' : `Planned for ${fmtTime(m.time)}.`} />
-      <SheetButton kind="main" onClick={onAte}>Yes, as planned</SheetButton>
-      <SheetButton onClick={onElse}>I had something else</SheetButton>
-      <SheetButton onClick={onSkip}>I skipped it</SheetButton>
-      <SheetButton kind="quiet" onClick={onLater}>Not now</SheetButton>
+      <MainButton onClick={onAte}>Yes, as planned</MainButton>
+      <QuietLink onClick={onDifferent}>It was different</QuietLink>
+      <QuietLink onClick={onSkip}>I skipped it</QuietLink>
+      <QuietLink onClick={onLater}>Not now</QuietLink>
     </Sheet>
   )
 }

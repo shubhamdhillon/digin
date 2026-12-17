@@ -116,6 +116,9 @@
     margin: 0 calc(-1 * var(--space-5)); padding: 0 var(--space-5) var(--space-2);
   }
   .kit-hints::-webkit-scrollbar { display: none; }
+  /* Chips that wrap onto centred lines, as a sheet's choices (Walk's times) */
+  .kit-hints--wrap { flex-wrap: wrap; justify-content: center; overflow: visible; margin: var(--space-2) 0 var(--space-1); padding: 0; }
+  .kit-hints--wrap .kit-hint { max-width: none; padding: var(--space-3) var(--space-5); font-size: var(--size-16); }
   .kit-hint {
     flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     padding: 7px var(--space-3); border-radius: var(--radius-pill); background: transparent;

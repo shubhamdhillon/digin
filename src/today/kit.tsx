@@ -105,11 +105,11 @@ function Grow({ value, onChange, onEnter, placeholder, label }: {
   )
 }
 
-/** Outlined chips, names only, one line that scrolls sideways */
-export function Chips({ items, onPick, label = 'Suggestions' }: { items: string[]; onPick: (s: string) => void; label?: string }) {
+/** Outlined chips, names only: one line that scrolls sideways, or (wrap) centred lines, like Walk's times */
+export function Chips({ items, onPick, label = 'Suggestions', wrap = false }: { items: string[]; onPick: (s: string) => void; label?: string; wrap?: boolean }) {
   if (!items.length) return null
   return (
-    <div className="kit-hints" role="list" aria-label={label}>
+    <div className={wrap ? 'kit-hints kit-hints--wrap' : 'kit-hints'} role="list" aria-label={label}>
       {items.map(s => <button key={s} type="button" role="listitem" className="kit-hint" onClick={() => onPick(s)}>{s}</button>)}
     </div>
   )
