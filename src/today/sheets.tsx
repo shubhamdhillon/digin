@@ -12,6 +12,7 @@ import {
   coachNote, dayLine, dayName, dayTitle, evalDay, evalWeek, fmtDate, lower, projectToday, relDay, wayBack,
   type Ctx, type DayEval,
 } from './score'
+import { ICON } from './palette'
 
 /* ---------- Day sheet ---------- */
 
@@ -33,7 +34,7 @@ function rowsFor(ctx: Ctx, e: DayEval) {
   }
   const w = e.log.workout
   if (e.plan.workout) {
-    const icon = <Art name="barbell" color="#F2552C" size={22} muted={w?.status === 'skip' || w?.status === 'excused'} />
+    const icon = <Art name="barbell" color={ICON.workout} size={22} muted={w?.status === 'skip' || w?.status === 'excused'} />
     const value = future ? fmtTime(e.plan.workout.time)
       : w?.status === 'done' ? 'Done'
       : w?.status === 'excused' ? 'Not feeling well'
@@ -42,16 +43,16 @@ function rowsFor(ctx: Ctx, e: DayEval) {
       : fmtTime(e.plan.workout.time)
     rows.push({ icon, name: e.plan.workout.name, value, tone: value === 'Skipped' ? 'warm' : value === 'Done' || value === 'Made up later' ? undefined : 'dim' })
   } else if (w?.status === 'done') {
-    rows.push({ icon: <Art name="barbell" color="#F2552C" size={22} />, name: w.makeupFor ? `Make-up for ${dayName(w.makeupFor)}` : 'Extra session', value: 'Done' })
+    rows.push({ icon: <Art name="barbell" color={ICON.workout} size={22} />, name: w.makeupFor ? `Make-up for ${dayName(w.makeupFor)}` : 'Extra session', value: 'Done' })
   } else {
-    rows.push({ icon: <Art name="zzz" color="#9C88FF" size={22} />, name: 'Rest day', value: 'No gym' , tone: 'dim' })
+    rows.push({ icon: <Art name="zzz" color={ICON.rest} size={22} />, name: 'Rest day', value: 'No gym' , tone: 'dim' })
   }
   e.log.extras.forEach((x, i) => {
     const c = catOf(x.cat)
     const line = extraLine(x)
     rows.push({ icon: <Art name={c.icon} color={c.color} size={22} />, name: extraShort(x, i), value: line.text, tone: line.tone === 'needs' ? 'warm' : line.tone === 'busy' ? 'dim' : undefined })
   })
-  for (const wk of e.log.walks) rows.push({ icon: <Art name="sneaker-move" color="#1AB18E" size={22} />, name: 'Walk', value: `${wk.min} min` })
+  for (const wk of e.log.walks) rows.push({ icon: <Art name="sneaker-move" color={ICON.walk} size={22} />, name: 'Walk', value: `${wk.min} min` })
   return rows
 }
 
@@ -156,7 +157,7 @@ export function WorkoutSheet({ ctx, dayKey, onClose, onDone, onSkip, onExcuse, o
   if (w?.status === 'done' || w?.status === 'skip' || w?.status === 'excused') {
     return (
       <Sheet onClose={onClose} label={name}>
-        <SheetHead icon={<Art name="barbell" color="#F2552C" size={40} />} title={name}
+        <SheetHead icon={<Art name="barbell" color={ICON.workout} size={40} />} title={name}
           line={w.status === 'done' ? 'Marked as done.' : w.status === 'skip' ? 'Marked as skipped.' : 'Marked as not feeling well.'} />
         <MainButton onClick={onUndo}>{w.status === 'done' ? 'Not done yet' : 'Undo that'}</MainButton>
         <QuietLink onClick={onClose}>Cancel</QuietLink>
@@ -165,7 +166,7 @@ export function WorkoutSheet({ ctx, dayKey, onClose, onDone, onSkip, onExcuse, o
   }
   return (
     <Sheet onClose={onClose} label={name}>
-      <SheetHead icon={<Art name="barbell" color="#F2552C" size={40} />} title={name}
+      <SheetHead icon={<Art name="barbell" color={ICON.workout} size={40} />} title={name}
         line={e.plan.workout ? `Planned for ${fmtTime(e.plan.workout.time)}` : 'An extra session'} />
       {e.plan.workout?.moves && (
         <div className="ds-rows ws-moves">
@@ -188,7 +189,7 @@ export function RestSheet({ owed, onClose, onYes }: { owed: { key: string; name:
   return (
     <Sheet onClose={onClose} label={owed ? 'Up for a workout?' : 'Feel like training?'}>
       <SheetHead
-        icon={<Art name="zzz" color="#9C88FF" size={40} />}
+        icon={<Art name="zzz" color={ICON.rest} size={40} />}
         title={owed ? 'Up for a workout?' : 'Feel like training?'}
         line={owed ? `You skipped ${owed.name} on ${dayName(owed.key)}. Today works for it too.` : 'It\'s a rest day. An extra session still counts.'}
       />
@@ -217,7 +218,7 @@ const WALKS = [10, 15, 20, 30]
 export function WalkSheet({ ctx, dayKey, onClose, onLog }: { ctx: Ctx; dayKey: string; onClose: () => void; onLog: (min: number) => void }) {
   return (
     <Sheet onClose={onClose} label="How long did you walk?">
-      <SheetHead icon={<Art name="sneaker-move" color="#1AB18E" size={40} />} title="How long did you walk?" line={`${relDay(ctx, dayKey)}, at a brisk pace.`} />
+      <SheetHead icon={<Art name="sneaker-move" color={ICON.walk} size={40} />} title="How long did you walk?" line={`${relDay(ctx, dayKey)}, at a brisk pace.`} />
       <Chips wrap label="How long" items={WALKS.map(m => `${m} min`)} onPick={s => onLog(parseInt(s, 10))} />
     </Sheet>
   )
@@ -230,11 +231,11 @@ export function PlusSheet({ onClose, onExtra, onAsk }: { onClose: () => void; on
     <Sheet onClose={onClose} label="Add">
       <div className="plus-rows">
         <button className="plus-row" onClick={onAsk}>
-          <Art name="pizza" color="#F2643A" size={30} />
+          <Art name="pizza" color={ICON.ask} size={30} />
           <span><b>Can I eat this?</b><em>See what it costs before you eat.</em></span>
         </button>
         <button className="plus-row" onClick={onExtra}>
-          <Art name="cookie" color="#C98A4E" size={30} />
+          <Art name="cookie" color={ICON.extra} size={30} />
           <span><b>Something extra</b><em>Food on top of your meals.</em></span>
         </button>
       </div>
@@ -254,7 +255,7 @@ export function NightSheet({ ctx, dayKey, mealId, onClose, onAte, onDifferent, o
     const name = e.plan.workout?.name ?? 'Workout'
     return (
       <Sheet onClose={onClose} label="Did you train?">
-        <SheetHead icon={<Art name="barbell" color="#F2552C" size={40} />} title={last ? 'Did you train yesterday?' : 'Did you train today?'} line={`${name} was planned.`} />
+        <SheetHead icon={<Art name="barbell" color={ICON.workout} size={40} />} title={last ? 'Did you train yesterday?' : 'Did you train today?'} line={`${name} was planned.`} />
         <MainButton onClick={onTrained}>Yes, I did</MainButton>
         <QuietLink onClick={onSkipWorkout}>I skipped it</QuietLink>
         <QuietLink onClick={onUnwell}>I wasn't feeling well</QuietLink>

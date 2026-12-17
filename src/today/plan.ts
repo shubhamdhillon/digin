@@ -6,6 +6,7 @@
 import { buildPlan, maintenance } from '../onboarding/plan'
 import { containerMl, containerName, type Answers } from '../onboarding/answers'
 import type { PlanMeal } from '../lib/readPlan'
+import { HUE } from './palette'
 
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
 export const WEEKDAYS: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
@@ -15,8 +16,8 @@ export const DAY_NAME: Record<Weekday, string> = {
 
 export type MealIcon = 'sun-horizon' | 'coffee' | 'bowl-food' | 'orange-slice' | 'cooking-pot' | 'moon-stars'
 export const MEAL_COLOR: Record<MealIcon, string> = {
-  'sun-horizon': '#F5A524', 'coffee': '#E0913A', 'bowl-food': '#FF7A1A',
-  'orange-slice': '#2FB344', 'cooking-pot': '#F0428A', 'moon-stars': '#9C88FF',
+  'sun-horizon': HUE.amber, 'coffee': HUE.ochre, 'bowl-food': HUE.orange,
+  'orange-slice': HUE.green, 'cooking-pot': HUE.pink, 'moon-stars': HUE.violet,
 }
 
 export interface MealPlan {

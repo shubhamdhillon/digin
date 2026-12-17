@@ -37,6 +37,7 @@ import {
 } from '../today/log'
 import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
+import { ICON, NAV } from '../today/palette'
 
 type SheetState =
   | { kind: 'meal'; key: string; id: string }
@@ -335,7 +336,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
     change(key, d => {
       if (!status) { const rest = { ...d }; delete rest.workout; return rest }
       return { ...d, workout: { ...(d.workout ?? {}), status, at: status === 'done' ? at() : d.workout?.at } }
-    }, toastText ? { text: toastText, icon: 'barbell', color: '#F2552C' } : undefined)
+    }, toastText ? { text: toastText, icon: 'barbell', color: ICON.workout } : undefined)
     if (status === 'done') light(`${key}:workout`)
   }
 
@@ -433,7 +434,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
         return <ExtrasSheet j={j} dayKey={sheet.key} adding={sheet.adding} focus={sheet.focus} act={extrasAct}
           onClose={reading => {
             close()
-            if (reading) setToast({ id: Date.now(), text: 'Logged. Calculating calories.', icon: 'cookie', color: '#C98A4E' })
+            if (reading) setToast({ id: Date.now(), text: 'Logged. Calculating calories.', icon: 'cookie', color: ICON.extra })
           }} />
       case 'ask':
         return <AskSheet ctx={ctx} onClose={close} onAnswer={a => store(rememberAsked(jRef.current, a))} onEat={eat} />
@@ -442,7 +443,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
         if (!e.plan.workout) {
           return (
             <Sheet onClose={close} label="Back to a rest day?">
-              <SheetHead icon={<Art name="zzz" color="#9C88FF" size={40} />} title="Back to a rest day?" line={e.log.workout?.status === 'done' ? 'This removes the session you logged.' : 'No session today, then.'} />
+              <SheetHead icon={<Art name="zzz" color={ICON.rest} size={40} />} title="Back to a rest day?" line={e.log.workout?.status === 'done' ? 'This removes the session you logged.' : 'No session today, then.'} />
               <MainButton onClick={() => { workoutSet(sheet.key, null); close() }}>Yes, rest today</MainButton>
               <QuietLink onClick={close}>Cancel</QuietLink>
             </Sheet>
@@ -474,7 +475,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
         return <WeekSheet ctx={ctx} monday={sheet.monday} onClose={close} onDay={key => setSheet({ kind: 'day', key })} />
       case 'walk':
         return <WalkSheet ctx={ctx} dayKey={sheet.key} onClose={close}
-          onLog={min => { change(sheet.key, d => ({ ...d, walks: [...d.walks, { min, at: at() }] }), { text: `${min} min walk logged`, icon: 'sneaker-move', color: '#1AB18E' }); close() }} />
+          onLog={min => { change(sheet.key, d => ({ ...d, walks: [...d.walks, { min, at: at() }] }), { text: `${min} min walk logged`, icon: 'sneaker-move', color: ICON.walk }); close() }} />
       case 'plus':
         return <PlusSheet onClose={close} onExtra={() => openExtras(today, { adding: true })} onAsk={() => setSheet({ kind: 'ask' })} />
       case 'night': {
@@ -502,13 +503,13 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
 
       <nav className="nav" aria-label="Main">
         <button className={`nav__item ${tab === 'today' ? 'is-on' : ''}`} aria-label="Today" aria-current={tab === 'today' ? 'page' : undefined} onClick={() => { setTab('today') }}>
-          <Art name="home" color={tab === 'today' ? '#F4F1EA' : '#5E5B66'} size={28} />
+          <Art name="home" color={tab === 'today' ? NAV.on : NAV.off} size={28} />
         </button>
         <button className="nav__add" aria-label="Add food or ask before you eat" onClick={() => setSheet({ kind: 'plus' })}>
           <Coin width={76} />
         </button>
         <button className={`nav__item ${tab === 'journey' ? 'is-on' : ''}`} aria-label="Journey" aria-current={tab === 'journey' ? 'page' : undefined} onClick={() => { setTab('journey'); setFillKey(null) }}>
-          <Flag size={30} color={tab === 'journey' ? '#F4F1EA' : '#5E5B66'} />
+          <Flag size={30} color={tab === 'journey' ? NAV.on : NAV.off} />
         </button>
       </nav>
 
@@ -519,8 +520,8 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
       {toast && (
         <div className="toast" role="status" key={toast.id}>
           {toast.water !== undefined ? <WaterDrop level={toast.water} size={22} />
-            : toast.icon ? <Art name={toast.icon} color={toast.color ?? '#AA9BF9'} size={22} />
-            : <Check size={14} color="#AA9BF9" />}
+            : toast.icon ? <Art name={toast.icon} color={toast.color ?? ICON.accent} size={22} />
+            : <Check size={14} color={ICON.accent} />}
           <span className="toast__text">{toast.text}</span>
           {toast.undo && <button onClick={toast.undo}>Undo</button>}
         </div>

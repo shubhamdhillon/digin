@@ -8,6 +8,7 @@ import { fmtTime, MEAL_COLOR, shortName, type MealPlan } from './plan'
 import { mondayOf, type Extra, type MealLog } from './log'
 import { eatenDish, eatenLine, mealTotal, readMeal } from './meal'
 import { dayName, evalDay, evalWeek, fmtShortDate, header, owedWorkout, type Ctx } from './score'
+import { ICON } from './palette'
 
 export interface TodayActions {
   mealTap: (id: string) => void
@@ -166,7 +167,7 @@ function WorkoutTile({ ctx, viewKey, lit, act }: { ctx: Ctx; viewKey: string; li
   const hold = useHold(act.workoutTap, act.workoutHold)
   const e = evalDay(ctx, viewKey)
   const w = e.log.workout
-  const coral = '#F2552C', lav = '#9C88FF'
+  const coral = ICON.workout, lav = ICON.rest
   let icon = <Art name="barbell" color={coral} />
   let name = e.plan.workout?.name ?? 'Rest day'
   let sub = e.plan.workout ? fmtTime(e.plan.workout.time) : 'No gym today'
@@ -207,7 +208,7 @@ function WaterTile({ ctx, viewKey, lit, act }: { ctx: Ctx; viewKey: string; lit:
   const [one, many] = ctx.coach.bottleWord
   const full = n >= goal
   return (
-    <button className={`tile hold ${full ? 'is-on' : ''} ${lit ? 'just-lit' : ''}`} style={{ '--c': '#2297F8' } as React.CSSProperties}
+    <button className={`tile hold ${full ? 'is-on' : ''} ${lit ? 'just-lit' : ''}`} style={{ '--c': ICON.water } as React.CSSProperties}
       aria-label={`Water, ${n} of ${goal} ${goal === 1 ? one : many}. Tap to add one.`} {...hold}>
       <span className="tile__icon"><WaterDrop level={n / goal} /></span>
       <b className="tile__name">Water</b>

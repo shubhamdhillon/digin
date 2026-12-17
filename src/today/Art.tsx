@@ -23,6 +23,7 @@ import forkKnife from '@phosphor-icons/core/assets/fill/fork-knife-fill.svg?raw'
 import lightning from '@phosphor-icons/core/assets/fill/lightning-fill.svg?raw'
 import sneakerMove from '@phosphor-icons/core/assets/fill/sneaker-move-fill.svg?raw'
 import cookie from '@phosphor-icons/core/assets/fill/cookie-fill.svg?raw'
+import { COIN, DROP, FLAG, ICON, INK, MUTED } from './palette'
 
 const inner = (raw: string) => raw.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')
 
@@ -41,7 +42,7 @@ const ART = {
 }
 export type ArtName = keyof typeof ART
 
-export const MUTED = '#6E6B76'
+export { MUTED }
 
 /** A filled icon with a solid darker shade (lower right) and a thin light edge (upper left). */
 export function Art({ name, color, size = 32, muted = false, plain = false }: { name: ArtName; color: string; size?: number; muted?: boolean; plain?: boolean }) {
@@ -71,7 +72,7 @@ export function Art({ name, color, size = 32, muted = false, plain = false }: { 
 }
 
 /** The water drop fills from the bottom, a step per bottle, with a small wave on top. */
-export function WaterDrop({ level, size = 32, color = '#2297F8' }: { level: number; size?: number; color?: string }) {
+export function WaterDrop({ level, size = 32, color = ICON.water }: { level: number; size?: number; color?: string }) {
   const id = useId().replace(/:/g, '')
   const { body, u } = ART.drop
   const top = 20, bottom = 236
@@ -93,7 +94,7 @@ export function WaterDrop({ level, size = 32, color = '#2297F8' }: { level: numb
           <g fill="#000" transform={`translate(${h} ${h})`} dangerouslySetInnerHTML={{ __html: body }} />
         </mask>
       </defs>
-      <g fill="#2A2E38" dangerouslySetInnerHTML={{ __html: body }} />
+      <g fill={DROP} dangerouslySetInnerHTML={{ __html: body }} />
       {wave && <g clipPath={`url(#c${id})`}><path className="drop-water" d={wave} fill={color} /></g>}
       <rect width={u} height={u} fill="#000" fillOpacity={0.24} mask={`url(#s${id})`} />
       <rect width={u} height={u} fill="#fff" fillOpacity={0.18} mask={`url(#h${id})`} />
@@ -102,7 +103,7 @@ export function WaterDrop({ level, size = 32, color = '#2297F8' }: { level: numb
 }
 
 /** Journey's flag: a pole and a waving cloth with solid fold shades. */
-export function Flag({ size = 28, color = '#77747F' }: { size?: number; color?: string }) {
+export function Flag({ size = 28, color = FLAG }: { size?: number; color?: string }) {
   const id = useId().replace(/:/g, '')
   const dk = shade(color, -0.28), hi = shade(color, 0.25)
   const cloth = 'M17 9C26 4 34 15 43 11.5C48 9.6 52 8.8 57 10.5L57 35C52 33.6 48 34.6 43 36.5C34 40 26 29 17 34Z'
@@ -128,11 +129,11 @@ export function Coin({ width = 64 }: { width?: number }) {
   return (
     <svg viewBox="0 0 64 44" width={width} aria-hidden="true" style={{ display: 'block', overflow: 'visible' }}>
       <defs>
-        <linearGradient id={`g${id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#B6A8FF" /><stop offset="1" stopColor="#8B74FF" /></linearGradient>
+        <linearGradient id={`g${id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={COIN.top} /><stop offset="1" stopColor={COIN.bottom} /></linearGradient>
       </defs>
       <g className="coin__body">
         <ellipse cx="32" cy="28" rx="26" ry="9" fill="#000" opacity=".45" />
-        <path d="M4,14 v9 a28,18 0 0 0 56,0 v-9z" fill="#563FD4" />
+        <path d="M4,14 v9 a28,18 0 0 0 56,0 v-9z" fill={COIN.side} />
         <g className="coin__top">
           <ellipse cx="32" cy="14" rx="28" ry="18" fill={`url(#g${id})`} />
           <path d="M11,10 a22,12 0 0 1 42,0" fill="none" stroke="#fff" strokeOpacity=".38" strokeWidth="2" strokeLinecap="round" />
@@ -143,7 +144,7 @@ export function Coin({ width = 64 }: { width?: number }) {
   )
 }
 
-export function Check({ size = 15, color = '#1B1440' }: { size?: number; color?: string }) {
+export function Check({ size = 15, color = INK }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden="true">
       <path d="M2.6 7.4l2.8 2.8 6-6.4" fill="none" stroke={color} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />

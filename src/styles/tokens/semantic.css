@@ -11,6 +11,8 @@
     --surface: var(--char-850);
     --sheet: #1A191E;           /* a bottom sheet over the dimmed screen */
     --field: var(--char-950);   /* a text field on a sheet: darker than the sheet */
+    --card: #121115;            /* Today's and Journey's big cards (week, journey, install) and the nav bar */
+    --day-off: #221F19;         /* a day square for a day that went off plan */
     --surface-border: var(--char-800);
     --surface-lip: var(--char-lip);
     --track: #2A2C36;
@@ -23,6 +25,8 @@
     --surface: var(--forest-850);
     --sheet: var(--forest-900);
     --field: var(--forest-950);
+    --card: var(--forest-900);
+    --day-off: #2A2619;
     --surface-border: var(--forest-800);
     --surface-lip: var(--forest-lip);
     --track: #1F3327;
@@ -81,6 +85,15 @@
     --live: var(--purple-200);
     --live-tint: rgb(183 166 255 / 0.14);
 
+    /* Off plan, and late: softer than an error. Skipped workouts, off days, extras; a finish date slipping */
+    --off-plan: #E8906F;
+    --late: var(--hue-amber);
+
+    /* Things that float over the screen: the dim behind a sheet, the shadow under a card or toast, the toast */
+    --scrim: rgb(0 0 0 / 0.62);
+    --float: 0 14px 34px rgb(0 0 0 / 0.5);
+    --toast: rgb(44 42 50 / 0.9);
+
     /* Something went wrong: wrong code, failed send */
     --error: var(--coral-400);
     --error-lip: var(--coral-600);
@@ -101,6 +114,13 @@
     --surface: #FFFFFF;
     --sheet: #FFFFFF;
     --field: #F7F5F1;
+    --card: #FFFFFF;
+    --day-off: #F6E6DC;
+    --off-plan: #C25E3B;
+    --late: #B7730A;
+    --scrim: rgb(24 22 27 / 0.35);
+    --float: 0 8px 24px rgb(40 30 20 / 0.14);
+    --toast: rgb(255 255 255 / 0.94);
     --surface-border: #EFEBE5;
     --surface-lip: #E2DDD5;
     --track: #E9E5DE;

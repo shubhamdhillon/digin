@@ -21,6 +21,7 @@ import { useVisibleArea } from '../lib/viewport'
 import { AddRow, FoodRow, MainButton, NeedsLine, RowList, SheetHeader, TypingBar, type RowStatus } from './kit'
 import { blur, useOnline, useRemoved, useTapAway, withRemoved } from './kitHooks'
 import { needsHint } from './meal'
+import { ICON } from './palette'
 
 export interface ExtrasActions {
   /** The journal as it is right now */
@@ -129,7 +130,7 @@ export function ExtrasSheet({ j, dayKey, adding, focus, onClose, act }: {
   const total = extrasTotal(rows, now)
   const busy = total.calculating > 0 && totalBusy({ rows, planOff: true, planKcal: 0 }, now)
   const number = rows.length === 0 ? null : busy ? { busy: true as const } : { text: `${fmtKcal(total)} cal` }
-  const header = <SheetHeader icon={<Art name="cookie" color="#C98A4E" size={22} />} title="Extras" number={number} />
+  const header = <SheetHeader icon={<Art name="cookie" color={ICON.extra} size={22} />} title="Extras" number={number} />
 
   const editing = edit ? rows.find(r => r.id === edit.id) : undefined
   const needsHere = !!editing && rowState(editing) === 'needs'

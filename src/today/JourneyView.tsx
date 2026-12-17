@@ -3,6 +3,7 @@ import { Flag } from './Art'
 import { DaySquare } from './Week'
 import { addDays, mondayOf } from './log'
 import { evalJourney, evalWeek, fmtDate, weekIndex, weekWalk, type Ctx } from './score'
+import { ICON } from './palette'
 
 export function JourneyView({ ctx, onWeek }: { ctx: Ctx; onWeek: (monday: string) => void }) {
   const jr = evalJourney(ctx)
@@ -17,7 +18,7 @@ export function JourneyView({ ctx, onWeek }: { ctx: Ctx; onWeek: (monday: string
     <div className="journey">
       <h1 className="journey__title">Journey</h1>
       <section className="jhero">
-        <Flag size={52} color="#AA9BF9" />
+        <Flag size={52} color={ICON.accent} />
         <p className="jhero__label">Finish by</p>
         <p className="jhero__date">{fmtDate(jr.now)}</p>
         {jr.late > 0

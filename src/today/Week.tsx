@@ -1,6 +1,7 @@
 /* The seven-day strip and its squares. Used on Today, Journey and the week sheet. */
 import { Art, Check } from './Art'
 import type { DayEval } from './score'
+import { FAINT, ICON, INK } from './palette'
 
 const LETTER = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
@@ -13,15 +14,15 @@ export function DaySquare({ e, size = 'md', today = false }: { e: DayEval; size?
   switch (state) {
     case 'full':
       cls += ' sq--full'
-      inner = e.rest ? <Art name="zzz" color="#1B1440" size={px} plain /> : <Check size={px - 1} />
+      inner = e.rest ? <Art name="zzz" color={INK} size={px} plain /> : <Check size={px - 1} />
       break
     case 'part':
       cls += ' sq--part'
-      inner = e.rest ? <Art name="zzz" color="#1B1440" size={px} plain /> : null
+      inner = e.rest ? <Art name="zzz" color={INK} size={px} plain /> : null
       break
     case 'off':
       cls += ' sq--off'
-      inner = <Art name="lightning" color="#F5A524" size={px + 2} />
+      inner = <Art name="lightning" color={ICON.offDay} size={px + 2} />
       break
     case 'none':
       cls += ' sq--none'
@@ -29,11 +30,11 @@ export function DaySquare({ e, size = 'md', today = false }: { e: DayEval; size?
       break
     case 'open':
       cls += ' sq--open'
-      inner = e.rest ? <Art name="zzz" color="rgba(244,241,234,.34)" size={px} plain /> : null
+      inner = e.rest ? <Art name="zzz" color={FAINT} size={px} plain /> : null
       break
     case 'future':
       cls += ' sq--future'
-      inner = e.rest ? <Art name="zzz" color="rgba(244,241,234,.3)" size={px} plain /> : null
+      inner = e.rest ? <Art name="zzz" color={FAINT} size={px} plain /> : null
       break
     default:
       cls += ' sq--before'
