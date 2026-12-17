@@ -2,16 +2,17 @@
   One rule for trying a food read again, used by the queue (food in the log,
   useFoodQueue) and by drafts (food added to a meal not logged yet, drafts.ts):
 
-  - A failed try is tried again after 5 seconds, 30 seconds and 2 minutes.
+  - A failed try is tried again at once, then after 3 seconds, 30 seconds and 2 minutes.
     Until those are used up the row says "Calculating calories".
+  - An "ok" answer with no foods in it is a failed try too (usableRead throws 'empty').
   - Offline isn't a try: it waits until the phone is back online ("Waiting for internet").
     After a day and a half offline it gives up anyway.
   - A refusal (400 or 402), or nothing left to read, won't change by asking again: it stops at once.
 */
-import { ReadFoodError, type FailKind, type FoodRead } from '../lib/readFood'
+import { ReadFoodError, usableRead, type FailKind, type FoodRead } from '../lib/readFood'
 
 /** The wait before each automatic retry. Its length is the number of retries after the first try. */
-export const RETRY_WAITS = [5_000, 30_000, 120_000]
+export const RETRY_WAITS = [0, 3_000, 30_000, 120_000]
 export const GIVE_UP_OFFLINE = 36 * 3600_000
 
 export type Step =
@@ -26,6 +27,13 @@ export function afterFailure(kind: FailKind | 'gone' | undefined, tries: number,
   const n = tries + 1
   if (kind === 'rejected' || kind === 'offline' || n > RETRY_WAITS.length) return { do: 'stop', failed: true, tries: n }
   return { do: 'retry', wait: RETRY_WAITS[n - 1], tries: n }
+}
+
+/** An answer with foods in it, or a failed try ('empty') */
+export function answer(r: FoodRead): FoodRead {
+  const ok = usableRead(r)
+  if (!ok) throw new ReadFoodError('empty')
+  return ok
 }
 
 export const kindOf = (e: unknown): FailKind | 'gone' =>
@@ -49,7 +57,7 @@ export type Outcome = { ok: FoodRead } | { stuck: true; failed: boolean; tries: 
 /** Reads, trying again by the rule above, until it has an answer or has given up. */
 export async function readWithRetries(r: Runner, tries = 0, since = (r.now ?? Date.now)()): Promise<Outcome> {
   for (;;) {
-    const attempt = r.read()
+    const attempt = r.read().then(answer)
     r.onAttempt?.(attempt)
     try {
       return { ok: await attempt }

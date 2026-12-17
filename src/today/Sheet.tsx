@@ -2,12 +2,23 @@
   A bottom sheet over a dimmed screen, like iOS.
   Close it by dragging it down, tapping outside or pressing Escape; it slides away.
   While a sheet is open, edge swipes for back and forward are off.
+  With a footer, only the body scrolls: the header and footer stay put.
+  Given the visible area (lib/viewport.ts, while he types), the sheet fills exactly the part of the
+  screen above the keyboard, its footer sitting on the keyboard, and the page behind can't scroll.
 */
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useSwipeNav } from '../lib/swipeNav'
+import type { Area } from '../lib/viewport'
 
-export function Sheet({ onClose, children, label, tall = false }: { onClose: () => void; children: ReactNode; label: string; tall?: boolean }) {
+/** The gap between the sheet and the edges of the visible area while he types */
+const TYPING_GAP = 8
+
+export function Sheet({ onClose, children, label, tall = false, header, footer, area, grab = true }: {
+  onClose: () => void; children: ReactNode; label: string; tall?: boolean
+  header?: ReactNode; footer?: ReactNode; area?: Area | null; grab?: boolean
+}) {
   const ref = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLButtonElement>(null)
   const close = useRef(onClose)
   close.current = onClose
@@ -41,16 +52,31 @@ export function Sheet({ onClose, children, label, tall = false }: { onClose: () 
     }
   }, [])
 
+  // While he types, the page behind never scrolls: only the sheet's list and the text field do
+  const typing = !!area
+  useEffect(() => {
+    if (!typing) return
+    const root = document.documentElement
+    const was = [root.style.overflow, document.body.style.overflow]
+    root.style.overflow = 'hidden'; document.body.style.overflow = 'hidden'
+    const hold = (e: TouchEvent) => { if (!(e.target as Element).closest?.('.sheet__body, textarea, .mls-hints')) e.preventDefault() }
+    document.addEventListener('touchmove', hold, { passive: false })
+    return () => {
+      root.style.overflow = was[0]; document.body.style.overflow = was[1]
+      document.removeEventListener('touchmove', hold)
+    }
+  }, [typing])
+
   // Drag down to close. Starts only from the top of the sheet's scroll, so long sheets still scroll.
   useEffect(() => {
     const el = ref.current
     if (!el) return
     let y0 = 0, x0 = 0, dy = 0, active = false, dragging = false, lastY = 0, lastT = 0, vel = 0
     const onStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || leaving.current) { active = false; return }
+      if (e.touches.length !== 1 || leaving.current || el.classList.contains('is-typing')) { active = false; return }
       // Dragging inside a text box selects text, it never closes the sheet
       if ((e.target as Element).closest?.('textarea, input')) { active = false; return }
-      active = el.scrollTop <= 0
+      active = (body.current ?? el).scrollTop <= 0
       dragging = false
       y0 = lastY = e.touches[0].clientY; x0 = e.touches[0].clientX; lastT = performance.now(); dy = 0; vel = 0
     }
@@ -97,9 +123,14 @@ export function Sheet({ onClose, children, label, tall = false }: { onClose: () 
     <div className="sheet-layer">
       <button className="sheet-scrim" aria-label="Close" tabIndex={-1} ref={scrim}
         onClick={() => { if (performance.now() - opened.current > 400) dismiss.current() }} />
-      <div className={`sheet ${tall ? 'sheet--tall' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}>
-        <div className="sheet__grab" aria-hidden="true" />
-        {children}
+      <div className={`sheet ${tall ? 'sheet--tall' : ''} ${footer ? 'sheet--fixed' : ''} ${area ? 'is-typing' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}
+        style={area ? { position: 'fixed', top: area.top + TYPING_GAP, height: area.height - 2 * TYPING_GAP, bottom: 'auto', maxHeight: 'none', transition: 'none' } : undefined}>
+        {grab && <div className="sheet__grab" aria-hidden="true" />}
+        {header}
+        {footer ? <>
+          <div className="sheet__body" ref={body}>{children}</div>
+          <div className="sheet__foot">{footer}</div>
+        </> : children}
       </div>
     </div>
   )

@@ -14,7 +14,7 @@
   - Anything removed stays removed, unless it was changed again after the removal.
   - "Not now" answers are kept from both. The earliest start date wins.
 */
-import { emptyDay, type DayLog, type Journal, type MealItem, type MealLog } from './log'
+import { emptyDay, type DayLog, type Journal, type KnownFood, type MealItem, type MealLog } from './log'
 
 type Times = Record<string, number>
 type Counts = Record<string, [number, number]>
@@ -142,6 +142,23 @@ export function stampJournal(prev: Journal, next: Journal, now = Date.now()): Jo
   if (next.itemKcal && next.itemKcal !== prev.itemKcal) {
     out.itemKcal = Object.fromEntries(Object.entries(next.itemKcal).map(([k, v]) => [k, stampOne(prev.itemKcal?.[k], v, now)]))
   }
+  if (next.foods && next.foods !== prev.foods) {
+    out.foods = Object.fromEntries(Object.entries(next.foods).map(([k, v]) => [k, stampOne(prev.foods?.[k], v, now)]))
+  }
+  return out
+}
+
+/** One remembered food from two devices: his own number beats the reader's, whichever is newer;
+    otherwise the newer wins. Times added per meal take the higher count of the two. */
+export function mergeFood(a: KnownFood | undefined, b: KnownFood | undefined): KnownFood | undefined {
+  if (!a || !b) return a ?? b
+  const mineA = a.from === 'him', mineB = b.from === 'him'
+  const win = mineA !== mineB ? (mineA ? a : b) : (b.t ?? 0) > (a.t ?? 0) ? b : a
+  const uses: Record<string, number> = { ...a.uses }
+  for (const [m, n] of Object.entries(b.uses ?? {})) uses[m] = Math.max(uses[m] ?? 0, n)
+  const out: KnownFood = { ...win, last: Math.max(a.last ?? 0, b.last ?? 0) || undefined }
+  if (Object.keys(uses).length) out.uses = uses
+  if (!out.last) delete out.last
   return out
 }
 
@@ -222,5 +239,11 @@ export function mergeJournal(mine: Journal, theirs: unknown): Journal {
     if (v) kept[k] = v
   }
   if (filled(kept)) out.itemKcal = kept
+  const foods: NonNullable<Journal['foods']> = {}
+  for (const k of new Set([...Object.keys(mine.foods ?? {}), ...Object.keys(theirs.foods ?? {})])) {
+    const v = mergeFood(mine.foods?.[k], theirs.foods?.[k])
+    if (v) foods[k] = v
+  }
+  if (filled(foods)) out.foods = foods
   return out
 }
