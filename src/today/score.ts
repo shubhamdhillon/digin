@@ -56,7 +56,7 @@ export function planFor(a: Answers, key: string): DayPlan {
 }
 
 const loggedAnything = (l: DayLog) =>
-  Object.keys(l.meals).length > 0 || l.water > 0 || l.extras.length > 0 || l.walks.length > 0
+  Object.keys(l.meals).length > 0 || l.water > 0 || (l.waterMl ?? 0) > 0 || l.extras.length > 0 || l.walks.length > 0
   || (!!l.workout && l.workout.status !== 'planned')
 
 /** Was this day's skipped workout made up later in the same week? */

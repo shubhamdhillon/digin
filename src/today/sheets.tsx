@@ -1,3 +1,4 @@
+import { useState } from 'react'
 /* Every sheet Today and Journey open. Copy follows the Today spec. */
 import { Sheet, SheetHead } from './Sheet'
 import { Chips, MainButton, NeedsLine, QuietLink, SecondButton } from './kit'
@@ -13,6 +14,8 @@ import {
   type Ctx, type DayEval, type NeedsSpot,
 } from './score'
 import { ICON } from './palette'
+import { SIZES, sizeLabel, waterText } from './water'
+import type { Container } from '../onboarding/answers'
 
 /* ---------- Day sheet ---------- */
 
@@ -207,12 +210,29 @@ export function RestSheet({ owed, onClose, onYes }: { owed: { key: string; name:
 
 /* ---------- Water (hold) ---------- */
 
-export function WaterSheet({ n, goal, word, onClose, onRemove }: { n: number; goal: number; word: [string, string]; onClose: () => void; onRemove: () => void }) {
+/** Hold on the water tile: add another size, take away the last, or change what a tap adds */
+export function WaterSheet({ ml, goal, usual, onClose, onAdd, onRemove, onUsual }: {
+  ml: number; goal: number; usual: Container; onClose: () => void
+  onAdd: (c: Container) => void; onRemove: () => void; onUsual: (c: Container) => void
+}) {
+  const [picking, setPicking] = useState(false)
+  const pick = (label: string) => {
+    const c = SIZES.find(s => s.label === label)!.c
+    if (picking) onUsual(c)
+    else onAdd(c)
+  }
   return (
     <Sheet onClose={onClose} label="Water">
-      <SheetHead icon={<WaterDrop level={n / goal} size={40} />} title="Water" line={`${n} of ${goal} ${goal === 1 ? word[0] : word[1]} so far.`} />
-      {n > 0 && <MainButton onClick={onRemove}>Remove one {word[0]}</MainButton>}
-      <QuietLink onClick={onClose}>Cancel</QuietLink>
+      <SheetHead icon={<WaterDrop level={ml / goal} size={40} />} title="Water" line={picking ? 'A tap adds:' : `${waterText(ml, goal)} so far.`} />
+      <Chips wrap label={picking ? 'What a tap adds' : 'Add'} items={SIZES.map(s => s.label)} marked={sizeLabel(usual)} onPick={pick} />
+      {picking
+        ? <QuietLink onClick={() => setPicking(false)}>Cancel</QuietLink>
+        : (
+          <>
+            {ml > 0 && <QuietLink onClick={onRemove}>Remove last</QuietLink>}
+            <QuietLink onClick={() => setPicking(true)}>Change my usual</QuietLink>
+          </>
+        )}
     </Sheet>
   )
 }

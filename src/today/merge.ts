@@ -10,7 +10,8 @@
     are combined one by one: the newest change to each row wins, removed rows stay removed.
   - Plan lines' kept calories: the newest wins.
   - Extra food and walks: everything from both devices is kept.
-  - Water: each device's glasses add up.
+  - Water: each device's ml add up (and the old counts, per device, as before).
+    A day's size for its old counts is written once; if two devices wrote different ones, the smaller wins.
   - Anything removed stays removed, unless it was changed again after the removal.
   - "Not now" answers are kept from both. The earliest start date wins.
 */
@@ -70,6 +71,15 @@ function counts(a?: Counts, b?: Counts): Counts {
 }
 const total = (c: Counts) => Object.values(c).reduce((n, [add, rem]) => n + add - rem, 0)
 const filled = <T extends object>(o: T): T | undefined => (Object.keys(o).length ? o : undefined)
+/** A day's count after a change: what isn't on any device's count yet goes on this one's */
+function onThisDevice(by: Counts, now: number): Counts {
+  const diff = now - total(by)
+  if (diff) {
+    const [add, rem] = by[deviceId()] ?? [0, 0]
+    by[deviceId()] = diff > 0 ? [add + diff, rem] : [add, rem - diff]
+  }
+  return by
+}
 
 /* Stamping one change */
 function stampOne<T extends object & Stamped>(prev: T | undefined, next: T, now: number): T {
@@ -109,12 +119,9 @@ export function stampDay(prev: DayLog, next: DayLog, now = Date.now()): DayLog {
   if (prev.workout && !next.workout) removed.w = now
 
   // Callers just set water; the difference goes on this device's count
-  const waterBy = counts(prev.waterBy, next.waterBy)
-  const diff = next.water - total(waterBy)
-  if (diff) {
-    const [add, rem] = waterBy[deviceId()] ?? [0, 0]
-    waterBy[deviceId()] = diff > 0 ? [add + diff, rem] : [add, rem - diff]
-  }
+  const waterBy = onThisDevice(counts(prev.waterBy, next.waterBy), next.water)
+  const waterMlBy = onThisDevice(counts(prev.waterMlBy, next.waterMlBy), next.waterMl ?? 0)
+  const waterSize = prev.waterSize ?? next.waterSize
 
   const day: DayLog = {
     ...next,
@@ -123,7 +130,11 @@ export function stampDay(prev: DayLog, next: DayLog, now = Date.now()): DayLog {
     walks: stampList(prev.walks, next.walks, removed, now),
     removed: filled(removed),
     waterBy: filled(waterBy),
+    waterMlBy: filled(waterMlBy),
+    waterSize,
   }
+  if (!day.waterMlBy) delete day.waterMlBy
+  if (!waterSize) delete day.waterSize
   if (next.workout) day.workout = stampOne(prev.workout, next.workout, now)
   else delete day.workout
   return day
@@ -206,6 +217,7 @@ export function mergeDay(a: DayLog, b: DayLog): DayLog {
     if (m) meals[id] = m
   }
   const waterBy = counts(a.waterBy, b.waterBy)
+  const waterMlBy = counts(a.waterMlBy, b.waterMlBy)
   const dismissed = [...new Set([...(a.dismissed ?? []), ...(b.dismissed ?? [])])]
   const day: DayLog = {
     meals,
@@ -218,6 +230,10 @@ export function mergeDay(a: DayLog, b: DayLog): DayLog {
   if (dismissed.length) day.dismissed = dismissed
   if (filled(removed)) day.removed = removed
   if (filled(waterBy)) day.waterBy = waterBy
+  // Not clamped: taking away on a day of old counts leaves this below 0, and the day's total is still right
+  if (filled(waterMlBy)) { day.waterMlBy = waterMlBy; day.waterMl = total(waterMlBy) }
+  const size = a.waterSize && b.waterSize ? Math.min(a.waterSize, b.waterSize) : a.waterSize ?? b.waterSize
+  if (size) day.waterSize = size
   return day
 }
 

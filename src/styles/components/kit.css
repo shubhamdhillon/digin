@@ -131,4 +131,6 @@
     box-shadow: inset 0 0 0 1px var(--line-strong);
     font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--text);
   }
+  /* The marked choice (water's usual size): the accent dot before its words */
+  .kit-hint .kit-dot { margin-right: var(--space-2); vertical-align: middle; }
 }

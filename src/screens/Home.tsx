@@ -37,6 +37,7 @@ import {
 } from '../today/log'
 import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
+import { addWater, fixSizes, fmtLitres, forgetLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf, waterText } from '../today/water'
 import { ICON, NAV } from '../today/palette'
 
 type SheetState =
@@ -64,6 +65,17 @@ function readCache(who: string): Answers | null {
 function writeCache(who: string, a: Answers) {
   try { localStorage.setItem(CACHE(who), JSON.stringify(a)) } catch { /* ignore */ }
 }
+/* A change to his setup answers made on Today (water's usual size): kept on the phone at once, then sent to the
+   account the way setup saves it. Until the account has it, the phone's copy wins and it's sent again. */
+const UNSENT = (who: string) => `digin.setup.unsent.${who || 'me'}`
+const isUnsent = (who: string) => { try { return localStorage.getItem(UNSENT(who)) === '1' } catch { return false } }
+function sendSetup(who: string, a: Answers) {
+  try { localStorage.setItem(UNSENT(who), '1') } catch { /* ignore */ }
+  if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) return
+  supabase.auth.updateUser({ data: { setup: a } })
+    .then(({ error }) => { if (!error) try { localStorage.removeItem(UNSENT(who)) } catch { /* ignore */ } })
+    .catch(() => { /* sent again when the phone is back online */ })
+}
 const hasSetup = (a: Answers) => !!(a.goal || a.planSource || a.myNumbersSet)
 
 export default function Home({ who, preset, onSetUp }: { who: string; preset?: Answers; onSetUp: () => void }) {
@@ -75,6 +87,8 @@ export default function Home({ who, preset, onSetUp }: { who: string; preset?: A
     if (cached) setA(cached)
     const fallback = () => { if (!cached) { const local = loadAnswers().answers; setA(hasSetup(local) ? local : null) } }
     if (!supabase) { fallback(); return }
+    // A change made here that the account doesn't have yet: the phone's copy wins, and goes again
+    if (cached && isUnsent(who)) { sendSetup(who, cached); return }
     supabase.auth.getUser().then(({ data }) => {
       const s = data.user?.user_metadata?.setup as Partial<Answers> | undefined
       if (s) { const merged = { ...defaultAnswers, ...s }; setA(merged); writeCache(who, merged) }
@@ -93,10 +107,10 @@ export default function Home({ who, preset, onSetUp }: { who: string; preset?: A
       </main>
     )
   }
-  return <HomeIn who={who} a={a} />
+  return <HomeIn who={who} a={a} onAnswers={next => { setA(next); writeCache(who, next); sendSetup(who, next) }} />
 }
 
-function HomeIn({ who, a }: { who: string; a: Answers }) {
+function HomeIn({ who, a, onAnswers }: { who: string; a: Answers; onAnswers: (a: Answers) => void }) {
   const [clock, setClock] = useState(() => new Date())
   const [j, setJ] = useState<Journal>(() => loadJournal(who))
   const [tab, setTab] = useState<'today' | 'journey'>('today')
@@ -136,8 +150,8 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   const viewKey = fillKey ?? today
   // Anything logged on any day (a rest-day session only planned doesn't count). Undoing the only entry hides it again.
   const logged = useMemo(() => Object.values(j.days).some(d =>
-    Object.keys(d.meals).length > 0 || d.water > 0 || d.extras.length > 0 || d.walks.length > 0
-    || (!!d.workout && d.workout.status !== 'planned')), [j])
+    Object.keys(d.meals).length > 0 || waterOf(d, ctx.coach.waterUsual) > 0 || d.extras.length > 0 || d.walks.length > 0
+    || (!!d.workout && d.workout.status !== 'planned')), [j, ctx.coach.waterUsual])
 
   // Filling in only works for yesterday; it ends when the day moves on
   useEffect(() => { if (fillKey && fillKey !== addDays(today, -1)) setFillKey(null) }, [fillKey, today])
@@ -225,6 +239,22 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   }, [toast])
 
   const at = () => minutesNow(new Date())
+
+  /* Water, in ml. A tap adds his usual size; the Water sheet adds the others. */
+  const drink = (key: string, ml: number) => {
+    const usual = ctx.coach.waterUsual, goal = ctx.coach.waterGoal
+    const before = waterOf(dayLog(jRef.current, key), usual)
+    if (before >= goal * 2) return   // past twice the goal, a tap is a slip
+    const after = before + ml
+    noteAdd(key, ml)
+    change(key, d => addWater(d, ml), { text: waterText(after, goal), water: after / goal }, undefined, () => forgetLast(key))
+    if (before < goal && after >= goal) light(`${key}:water`)
+  }
+  // Days from before water went by size get their size written once, so changing the usual never changes them
+  useEffect(() => {
+    const fixed = fixSizes(j, ctx.coach.waterUsual)
+    if (fixed) store(fixed)
+  }, [j, ctx.coach.waterUsual, store])
   const mealOf = (key: string, id: string) => evalDay(ctx, key).plan.meals.find(m => m.id === id)
   const mealName = (key: string, id: string) => shortName(mealOf(key, id)?.name ?? 'Meal')
   const mealIcon = (key: string, id: string) => {
@@ -365,14 +395,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
       if (!e.plan.workout && !e.log.workout) setSheet({ kind: 'rest', key: viewKey })
       else setSheet({ kind: 'workout', key: viewKey })
     },
-    waterTap: () => {
-      const n = dayLog(j, viewKey).water
-      const goal = ctx.coach.bottles
-      if (n >= goal + 4) return
-      const [one, many] = ctx.coach.bottleWord
-      change(viewKey, d => ({ ...d, water: d.water + 1 }), { text: `${n + 1} of ${goal} ${goal === 1 ? one : many}`, water: (n + 1) / goal })
-      if (n + 1 === goal) light(`${viewKey}:water`)
-    },
+    waterTap: () => drink(viewKey, ctx.coach.waterUsual),
     waterHold: () => setSheet({ kind: 'water', key: viewKey }),
     dayTap: (key: string) => setSheet({ kind: 'day', key }),
     exitFill: () => navigate('back', () => setFillKey(null)),
@@ -406,14 +429,13 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
   // Closing slides the sheet away first; opening another sheet cancels that
   function tourSteps(): TourStep[] {
     const e = evalDay(ctx, today)
-    const [one] = ctx.coach.bottleWord
     return [
       { target: '.weekcard', radius: 26, title: 'Your week', line: 'Each square is a day. Tap one to see how it went.' },
       { target: '.meals .tile', radius: 22, title: 'Your meals', line: 'Tap a meal to open it. Hold to log it as planned.' },
       e.plan.workout
         ? { target: '.pair .tile:first-child', radius: 22, title: 'Your workout', line: 'Trained? Tap it. Hold it for more options.' }
         : { target: '.pair .tile:first-child', radius: 22, title: 'Rest days', line: 'No gym today. Tap it if you feel like training.' },
-      { target: '.pair .tile:nth-child(2)', radius: 22, title: 'Water', line: `Tap it every time you finish a ${one}.` },
+      { target: '.pair .tile:nth-child(2)', radius: 22, title: 'Water', line: `Tap it when you finish a ${sizeWord(a.container)}. Hold it for other sizes.` },
       { target: '.nav__add', radius: 30, title: 'Ate something extra?', line: 'Add it here. You can also ask before you eat.' },
     ]
   }
@@ -463,9 +485,23 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
         }} />
       }
       case 'water': {
-        const n = dayLog(j, sheet.key).water
-        return <WaterSheet n={n} goal={ctx.coach.bottles} word={ctx.coach.bottleWord} onClose={close}
-          onRemove={() => { change(sheet.key, d => ({ ...d, water: Math.max(0, d.water - 1) })); close() }} />
+        const key = sheet.key
+        const usual = ctx.coach.waterUsual
+        return <WaterSheet ml={waterOf(dayLog(j, key), usual)} goal={ctx.coach.waterGoal} usual={a.container ?? 'glass'} onClose={close}
+          onAdd={c => { close(); drink(key, usualMl(c)) }}
+          onRemove={() => {
+            const ml = takeLast(key, usual)
+            change(key, d => removeWater(d, ml, usual))
+            close()
+          }}
+          onUsual={c => {
+            // Old days keep the size they had: it's written down before the usual changes
+            const fixed = fixSizes(jRef.current, usual)
+            if (fixed) store(fixed)
+            onAnswers({ ...a, container: c })
+            close()
+            setToast({ id: Date.now(), text: `A tap now adds ${usualMl(c) >= 1000 ? `${fmtLitres(usualMl(c))} L` : `${usualMl(c)} ml`}.`, water: 1 })
+          }} />
       }
       case 'day':
         return <DaySheet ctx={ctx} dayKey={sheet.key} onClose={close}

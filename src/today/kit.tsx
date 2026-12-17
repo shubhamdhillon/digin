@@ -106,11 +106,18 @@ function Grow({ value, onChange, onEnter, placeholder, label }: {
 }
 
 /** Outlined chips, names only: one line that scrolls sideways, or (wrap) centred lines, like Walk's times */
-export function Chips({ items, onPick, label = 'Suggestions', wrap = false }: { items: string[]; onPick: (s: string) => void; label?: string; wrap?: boolean }) {
+/** Outlined choices. marked: the one to point out with the small accent dot (water's usual size). */
+export function Chips({ items, onPick, label = 'Suggestions', wrap = false, marked }: {
+  items: string[]; onPick: (s: string) => void; label?: string; wrap?: boolean; marked?: string
+}) {
   if (!items.length) return null
   return (
     <div className={wrap ? 'kit-hints kit-hints--wrap' : 'kit-hints'} role="list" aria-label={label}>
-      {items.map(s => <button key={s} type="button" role="listitem" className="kit-hint" onClick={() => onPick(s)}>{s}</button>)}
+      {items.map(s => (
+        <button key={s} type="button" role="listitem" className="kit-hint" onClick={() => onPick(s)} aria-current={s === marked ? 'true' : undefined}>
+          {s === marked && <i className="kit-dot" aria-hidden="true" />}{s}
+        </button>
+      ))}
     </div>
   )
 }

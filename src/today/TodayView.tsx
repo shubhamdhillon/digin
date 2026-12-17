@@ -1,5 +1,6 @@
 /* Today: the week card, the workout and water, and the day's meals. */
 import { Art, WaterDrop } from './Art'
+import { fmtLitres, sizeSpoken, waterOf, waterText } from './water'
 import { useHold } from './useHold'
 import { WeekStrip } from './Week'
 import { catOf } from './food'
@@ -203,16 +204,15 @@ function WorkoutTile({ ctx, viewKey, lit, act }: { ctx: Ctx; viewKey: string; li
 
 function WaterTile({ ctx, viewKey, lit, act }: { ctx: Ctx; viewKey: string; lit: boolean; act: TodayActions }) {
   const hold = useHold(act.waterTap, act.waterHold)
-  const n = evalDay(ctx, viewKey).log.water
-  const goal = ctx.coach.bottles
-  const [one, many] = ctx.coach.bottleWord
-  const full = n >= goal
+  const ml = waterOf(evalDay(ctx, viewKey).log, ctx.coach.waterUsual)
+  const goal = ctx.coach.waterGoal
+  const full = ml >= goal
   return (
     <button className={`tile hold ${full ? 'is-on' : ''} ${lit ? 'just-lit' : ''}`} style={{ '--c': ICON.water } as React.CSSProperties}
-      aria-label={`Water, ${n} of ${goal} ${goal === 1 ? one : many}. Tap to add one.`} {...hold}>
-      <span className="tile__icon"><WaterDrop level={n / goal} /></span>
+      aria-label={`Water, ${fmtLitres(ml)} of ${fmtLitres(goal)} litres. Tap to add ${sizeSpoken(ctx.a.container)}.`} {...hold}>
+      <span className="tile__icon"><WaterDrop level={ml / goal} /></span>
       <b className="tile__name">Water</b>
-      <span className="tile__sub">{n} of {goal} {goal === 1 ? one : many}</span>
+      <span className="tile__sub">{waterText(ml, goal)}</span>
     </button>
   )
 }

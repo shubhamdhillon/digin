@@ -4,7 +4,7 @@
   day maths needs. Nothing here is saved: it's rebuilt from the answers.
 */
 import { buildPlan, maintenance } from '../onboarding/plan'
-import { containerMl, containerName, type Answers } from '../onboarding/answers'
+import { containerMl, type Answers } from '../onboarding/answers'
 import type { PlanMeal } from '../lib/readPlan'
 import { HUE } from './palette'
 
@@ -43,8 +43,8 @@ export interface Coach {
   unit: number         // calories in one day of progress
   workoutKcal: number  // one session
   walkPerMin: number   // calories a minute of brisk walking
-  bottles: number
-  bottleWord: [string, string]
+  waterGoal: number    // ml a day: the plan's own amount (waterGoalMl), whatever he drinks from
+  waterUsual: number   // ml one tap adds: his usual size
   wake: number
   sleep: number
   workStart: number
@@ -127,8 +127,8 @@ export function coachOf(a: Answers): Coach {
     unit: Math.max(250, Math.round(burn - target)),
     workoutKcal: Math.round(3.3 * a.weight),
     walkPerMin: 0.055 * a.weight,
-    bottles: Math.max(1, Math.round(plan.waterMl / containerMl[c])),
-    bottleWord: containerName[c],
+    waterGoal: plan.waterMl,
+    waterUsual: containerMl[c],
     // Bedtime after midnight counts past 24:00, like the app's day
     wake: a.wake, sleep: a.sleep < 240 ? a.sleep + 1440 : a.sleep, workStart: a.workStart, workEnd: a.workEnd, gymTime: a.gymTime,
     workoutsMin: 3,
