@@ -46,6 +46,8 @@ Styles live in `src/styles/`, in cascade layers: reset → tokens → base → c
 | `--label` | Small lavender labels and section eyebrows (`question__section`) |
 | `--live` | Numbers that react to answers as they change |
 | `--error-text`, `--error-ink` | Error messages; text on an error fill |
+| `--off-plan` | Off plan, softer than an error: a skipped workout, an off day, extras' numbers |
+| `--late` | The finish date slipping |
 
 **Surfaces and lines**
 | Token | For |
@@ -54,6 +56,9 @@ Styles live in `src/styles/`, in cascade layers: reset → tokens → base → c
 | `--surface` | Raised cards on the ground (install steps, panels) |
 | `--surface-border` | The border of a `--surface` card; scrollbar thumb |
 | `--surface-lip` | The darker bottom edge that makes a card look pressable |
+| `--card` | Today's and Journey's big cards (week, journey, install) and the nav bar |
+| `--sheet` | A bottom sheet |
+| `--field` | The text field on a sheet (darker than the sheet) |
 | `--key-face` | Quiet containers: answer rows, back button, inputs |
 | `--key-line` | Hairline around containers on the dark ground |
 | `--key-chip` | Small things inside a container: tags, day circles |
@@ -61,7 +66,11 @@ Styles live in `src/styles/`, in cascade layers: reset → tokens → base → c
 | `--lift` | Soft shadow under containers (none in dark, soft in light) |
 | `--rule` | Divider lines between rows |
 | `--track` | Empty part of a progress bar |
-| `--line-strong`, `--box-line` | Dashed drop box and day ring; empty tick box |
+| `--line-strong`, `--box-line` | Dashed drop box and day ring; empty tick box; a sheet's grab handle |
+| `--day-off` | A day square for a day that went off plan |
+| `--scrim` | The dim behind a sheet and the tour |
+| `--float` | Shadow under things that float: the toast, the tour card |
+| `--toast` | The toast's fill |
 | `--thumb-bg`, `--doodle`, `--art-page`, `--art-page-line`, `--art-bar` | Illustration and thumbnail fills |
 
 **Action and choice**
@@ -83,33 +92,19 @@ Styles live in `src/styles/`, in cascade layers: reset → tokens → base → c
 2. **Reuse what exists before making something new:** `BackButton` (`components/BackButton.tsx`), `.button` and its variants (`button.css`), fields (`field.css`), the `question` screen layout (`question.css`: `question__top`, `question__title`, `question__help`, `question__footer`).
 3. **Text levels:** headings and emphasis use `--text`; body text uses `--text-muted`; the faintest small print uses `--hint`.
 4. **If a needed style doesn't exist, propose a new token to the owner** (name, value for dark and light, and what it's for) instead of inventing a value or borrowing a token meant for something else.
+5. **Sheets are built only from the pieces in `src/today/kit.tsx`** (and its behaviour in `kitHooks.tsx`): `SheetHeader`, `FoodRow`, `RemovedRow`, `AddRow`, `RowList`, `TypingBar`, `Chips`, `MainButton`, `SecondButton`, `QuietLink`, `NeedsLine`, `QuietLine`. Three button levels: one filled `MainButton` per sheet; at most one outlined `SecondButton`, for the other real answer; `QuietLink` only for ways out (Change it, Cancel, Not now). Choices like Walk's times are outlined `Chips`. No sheet gets its own copy of a piece; if one is missing, add it to the kit.
+6. **Icon colours live only in `src/today/palette.ts`.** Illustrations and icons (`Art` and its callers) take their hex from there, because `Art` shades each icon from its one colour and a CSS token can't be shaded that way. Every other colour on screen is a semantic token.
 
 ### Hard-coded colours to clean up
 
-Found 16 December 2026: 82 occurrences, 60 distinct values. Line numbers as of that date.
+Found 16 December 2026: 82 occurrences, 60 distinct values. Line numbers as of that date. On 17 December 2026 `today.css`, the Today sheets and `install.css` were moved onto tokens (branch `sheets-match`); what's below is what remains.
 
 **Probably fine to keep, but confirm:**
 - `account.css:20`, `inputs.css:127–128`: `#000` / `#0000` in `mask` gradients. Only the alpha matters there, not the colour.
+- `src/today/Art.tsx`: `#fff` / `#000` in the icons' masks and shading overlays. Only the brightness matters there.
 - `field.css:48–49`: `#FFFFFF` and `#1F1F1F` on the Google sign-in button. Google's branding rules set these.
 
 **To replace with semantic tokens (new ones proposed where none fit):**
-
-`today.css`: a private palette on `.home`, used across Today, its sheets and the install card
-- `:8–10` `--t1/--t2/--t3`: `rgba(244,241,234, .92/.58/.36)`, three text levels → `--text`, `--text-muted`, `--hint`
-- `:11–13` `--card` `#121115`, `--tile` `#18171A`, `--sq` `#1D1C21`: card, tile and day-square fills
-- `:14` `--lav` `#AA9BF9` (same as `--lav-400`); `:15` `--warm` `#E8906F`; `:16` `--amber` `#F5A524` (same as `--hue-amber`)
-- `:50` `#1D1C21`: week tag · `:72` `#221F19`: day square, off · `:78` `rgba(244,241,234,.28)`: day dash
-- `:85`, `:165`, `:365`: lavender rings `rgba(170,155,249, .35/.9/.5)`
-- `:159` `rgba(5,4,6,.62)`, `:222` `rgba(0,0,0,.62)`: tour dim and sheet scrim
-- `:170–176` `#1F1E24` and `rgba(255,255,255,.08)`: tour card, its arrow and border; `:171` `rgba(0,0,0,.55)`: its shadow
-- `:181` `rgba(244,241,234,.2)`: tour dots
-- `:194` `#111013`: nav bar
-- `:207–209` `rgba(44,42,50,.9)`, `rgba(255,255,255,.09)`, `rgba(0,0,0,.5)`: toast fill, border and shadow · `:216` `rgba(170,155,249,.14)`: toast Undo button
-- `:226` `#1A191E`: sheet · `:239` `#3A3842`: sheet grab handle
-- `:252`, `:294`, `:334`, `:342`, `:347` `#25242A`: secondary sheet button, chip, choice, category and plus rows
-- `:264`, `:326` `#232228`: food input box, meal dish · `:277` `#34323B`: mic button
-- `:268`, `:280`, `:285` `#FF6B5E`, `:282` `rgba(255,107,94, .45/0)`, `:280` `#fff`: recording state (mic, pulse, dot)
-- `:310` `#141317`: day-sheet rows · `:313`, `:361` `rgba(255,255,255, .05/.06)`: row dividers
 
 `account.css`: sign-in hello and "save your plan" card
 - `:16` `rgb(120 94 255 / .22, .07, 0)`: glow behind the character
@@ -117,7 +112,6 @@ Found 16 December 2026: 82 occurrences, 60 distinct values. Line numbers as of t
 - `:33` `#24222C`, `:39` `#201E28`: card dividers · `:37` `#B9ABFF` on `rgb(120 94 255 / .16)`: card tag · `:41` `rgb(255 255 255 / .05)`: icon tile
 
 Other files
-- `install.css:20` `rgba(170,155,249,.14)`: install card button. The card also uses Today's private `--card`, `--t2`, `--lav` (`:11`, `:15`, `:21`, `:37`).
 - `inputs.css:346` `rgb(255 255 255 / .06)`: a quiet button's edge
 - `splash.css:6` `#16131F`: logo eye on the splash · `:34` `rgb(120 94 255 / 0)`: end of the splash flash
 - `desktop.css:19` `#0c0d10`, `#2b2d36`, `rgb(0 0 0 / .55)`: laptop phone frame, bezel and shadow

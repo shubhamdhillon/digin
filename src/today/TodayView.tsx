@@ -2,11 +2,13 @@
 import { Art, WaterDrop } from './Art'
 import { useHold } from './useHold'
 import { WeekStrip } from './Week'
-import { catOf, foodName } from './food'
+import { catOf } from './food'
+import { extraLine, extraShort } from './extras'
 import { fmtTime, MEAL_COLOR, shortName, type MealPlan } from './plan'
 import { mondayOf, type Extra, type MealLog } from './log'
 import { eatenDish, eatenLine, mealTotal, readMeal } from './meal'
 import { dayName, evalDay, evalWeek, fmtShortDate, header, owedWorkout, type Ctx } from './score'
+import { ICON } from './palette'
 
 export interface TodayActions {
   mealTap: (id: string) => void
@@ -95,7 +97,7 @@ export function TodayView({ ctx, viewKey, fill, justLit, act }: {
           </div>
           <div className="meals meals--2">
             {log.extras.map((x, i) => (
-              <ExtraTile key={`${x.at}-${i}`} x={x} wide={log.extras.length % 2 === 1 && i === log.extras.length - 1} onOpen={() => act.extraOpen(i)} />
+              <ExtraTile key={x.id ?? `${x.at}-${i}`} x={x} i={i} wide={log.extras.length % 2 === 1 && i === log.extras.length - 1} onOpen={() => act.extraOpen(i)} />
             ))}
           </div>
         </>
@@ -104,25 +106,20 @@ export function TodayView({ ctx, viewKey, fill, justLit, act }: {
   )
 }
 
-/** Short size words that fit a tile next to the time. */
-const TILE_SIZE = ['A little', 'Normal', 'A lot'] as const
-
-/** Food on top of the plan. Never lights up; tap or hold to remove it. */
-function ExtraTile({ x, wide, onOpen }: { x: Extra; wide: boolean; onOpen: () => void }) {
+/** Food on top of the plan. Never lights up; tap or hold to open the Extras sheet. */
+function ExtraTile({ x, i, wide, onOpen }: { x: Extra; i: number; wide: boolean; onOpen: () => void }) {
   const hold = useHold(onOpen, onOpen)
   const c = catOf(x.cat)
+  const name = extraShort(x, i)
+  const line = extraLine(x)
   return (
     <button className={`tile hold ${wide ? 'tile--wide' : ''}`} style={{ '--c': c.color } as React.CSSProperties}
-      aria-label={`Extra, ${foodName(x)}, at ${fmtTime(x.at % 1440)}`} {...hold}>
+      aria-label={`Extra, ${name}, at ${fmtTime(x.at % 1440)}`} {...hold}>
       <span className="tile__icon"><Art name={c.icon} color={c.color} muted={!!x.pending} /></span>
-      <b className="tile__name tile__name--one">{foodName(x)}</b>
-      {x.pending?.stuck ? <span className="tile__sub tile__sub--needs">Needs calories</span>
-        : x.pending ? <span className="tile__sub tile__sub--busy">Calculating calories</span>
-        : (
-          <span className="tile__sub tile__sub--warm">
-            {x.name ? `${Math.round((x.kcal ?? 0) / 10) * 10} cal` : TILE_SIZE[x.size ?? 1]} · <span className="nowrap">{fmtTime(x.at % 1440)}</span>
-          </span>
-        )}
+      <b className="tile__name tile__name--one">{name}</b>
+      {line.tone === 'needs' ? <span className="tile__sub tile__sub--needs">{line.text}</span>
+        : line.tone === 'busy' ? <span className="tile__sub tile__sub--busy">{line.text}</span>
+        : <span className="tile__sub tile__sub--warm">{line.text} · <span className="nowrap">{fmtTime(x.at % 1440)}</span></span>}
     </button>
   )
 }
@@ -170,7 +167,7 @@ function WorkoutTile({ ctx, viewKey, lit, act }: { ctx: Ctx; viewKey: string; li
   const hold = useHold(act.workoutTap, act.workoutHold)
   const e = evalDay(ctx, viewKey)
   const w = e.log.workout
-  const coral = '#F2552C', lav = '#9C88FF'
+  const coral = ICON.workout, lav = ICON.rest
   let icon = <Art name="barbell" color={coral} />
   let name = e.plan.workout?.name ?? 'Rest day'
   let sub = e.plan.workout ? fmtTime(e.plan.workout.time) : 'No gym today'
@@ -211,7 +208,7 @@ function WaterTile({ ctx, viewKey, lit, act }: { ctx: Ctx; viewKey: string; lit:
   const [one, many] = ctx.coach.bottleWord
   const full = n >= goal
   return (
-    <button className={`tile hold ${full ? 'is-on' : ''} ${lit ? 'just-lit' : ''}`} style={{ '--c': '#2297F8' } as React.CSSProperties}
+    <button className={`tile hold ${full ? 'is-on' : ''} ${lit ? 'just-lit' : ''}`} style={{ '--c': ICON.water } as React.CSSProperties}
       aria-label={`Water, ${n} of ${goal} ${goal === 1 ? one : many}. Tap to add one.`} {...hold}>
       <span className="tile__icon"><WaterDrop level={n / goal} /></span>
       <b className="tile__name">Water</b>
