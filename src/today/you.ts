@@ -53,30 +53,54 @@ export function kgLeft(goal: Goal | undefined, target: number | undefined, nowKg
   return `${kgText(left)} kg ${goal === 'muscle' ? 'to gain' : 'to go'}`
 }
 
-/* ---------- What this changes ---------- */
+/* ---------- What a save moves ---------- */
 
+export type PlanKey = 'calories' | 'protein' | 'workouts' | 'waterMl'
+export interface Move { key: PlanKey; label: string; from: string; to: string }
 export interface Effect { label: string; value: string }
 
-/** The numbers a change moves, old → new, and the finish date. none: the line to show when no number moves. */
-export function effects(a: Answers, b: Answers, nowKg: number): { rows: Effect[]; none: string | null } {
+const SHOW: Record<PlanKey, { label: string; text: (n: number) => string }> = {
+  calories: { label: 'Daily calories', text: n => fmt(n) },
+  protein: { label: 'Protein', text: n => `${n} g` },
+  workouts: { label: 'Workouts', text: n => `${n} a week` },
+  waterMl: { label: 'Water', text: n => `${fmtLitres(n)} L` },
+}
+
+/** The plan numbers a change moves, old → new, in the order the plan shows them */
+export function planMoves(a: Answers, b: Answers): Move[] {
   const p0 = planNumbers(a), p1 = planNumbers(b)
-  const rows: Effect[] = []
-  if (p0.calories !== p1.calories) rows.push({ label: 'Daily calories', value: `${fmt(p0.calories)} → ${fmt(p1.calories)}` })
-  else if (ownCalories(a) && makeTargets(a).calories !== makeTargets(b).calories) {
-    rows.push({ label: 'Daily calories', value: `Stays ${fmt(p1.calories)}, your own number` })
+  return (['calories', 'protein', 'workouts', 'waterMl'] as PlanKey[])
+    .filter(k => p0[k] !== p1[k])
+    .map(k => ({ key: k, label: SHOW[k].label, from: SHOW[k].text(p0[k]), to: SHOW[k].text(p1[k]) }))
+}
+
+/** The confirm sheet's rows: each number that moves, the meals on a made plan, and the finish date (unless that's what changed) */
+export function confirmRows(a: Answers, b: Answers): Effect[] {
+  const rows: Effect[] = planMoves(a, b).map(m => ({ label: m.label, value: `${m.from} → ${m.to}` }))
+  if (made(a)) rows.push({ label: 'Meals', value: 'Stay as they are' })
+  if (b.byDate && a.byDate === b.byDate) rows.push({ label: 'Finish date', value: `Stays ${dayText(b.byDate)}` })
+  return rows
+}
+
+/** The confirm sheet's line: "Your weight changes to 82 kg. This is what moves from today." */
+export function confirmLine(b: Answers, id: RowId): string {
+  const label = ROWS[id].label
+  const name = label.charAt(0).toLowerCase() + label.slice(1)
+  return `Your ${name} ${/s$/.test(label) ? 'change' : 'changes'} to ${rowValue(b, id).text}. This is what moves from today.`
+}
+
+/** The toast after a save: the main number that moved, or that the plan stays */
+export function savedToast(a: Answers, b: Answers): string {
+  const m = planMoves(a, b)[0]
+  if (!m) return uploaded(a) ? 'Saved. Your uploaded plan sets these numbers.' : 'Saved. Your plan stays the same.'
+  const n = planNumbers(b)
+  const main: Record<PlanKey, string> = {
+    calories: `${fmt(n.calories)} calories a day.`,
+    protein: `${n.protein} g protein a day.`,
+    workouts: `${n.workouts} ${n.workouts === 1 ? 'workout' : 'workouts'} a week.`,
+    waterMl: `${fmtLitres(n.waterMl)} L of water a day.`,
   }
-  if (p0.protein !== p1.protein) rows.push({ label: 'Protein', value: `${p0.protein} g → ${p1.protein} g` })
-  if (p0.waterMl !== p1.waterMl) rows.push({ label: 'Water', value: `${fmtLitres(p0.waterMl)} L → ${fmtLitres(p1.waterMl)} L` })
-  if (p0.workouts !== p1.workouts) rows.push({ label: 'Workouts', value: `${p0.workouts} → ${p1.workouts} a week` })
-  if (made(a) && a.goal !== b.goal) rows.push({ label: 'Meals', value: 'Stay as they are' })
-  if (a.target !== b.target && b.target !== undefined) {
-    rows.push({ label: 'Journey', value: kgLeft(b.goal, b.target, nowKg) ?? "You're there already" })
-  }
-  const none = rows.length ? null : uploaded(a) ? 'Your uploaded plan sets these numbers.' : 'Your plan numbers stay the same.'
-  if (b.byDate) {
-    rows.push({ label: 'Finish date', value: a.byDate && a.byDate !== b.byDate ? `${dayText(a.byDate)} → ${dayText(b.byDate)}` : `Stays ${dayText(b.byDate)}` })
-  }
-  return { rows, none }
+  return `Plan updated. ${main[m.key]}`
 }
 
 /* ---------- The rows ---------- */
@@ -266,4 +290,16 @@ export function unsavedCount(j: Journal, mark: SyncMark | null, device: string, 
   walk({ days: j.days, itemKcal: j.itemKcal, weights: j.weights, foods: j.foods }, mark?.at ?? -Infinity, out)
   for (const [k, d] of Object.entries(j.days)) if (waterHere(d, device) > (mark?.water[k] ?? 0)) out.n++
   return out.n + (setupUnsent ? 1 : 0)
+}
+
+/** Before signing out: send everything at once, wait for it (up to `ms`), then count what still isn't in the account.
+    0 means he can go; more means the warning sheet. */
+export async function saveBeforeSignOut(sends: (() => Promise<unknown>)[], unsaved: () => number, ms = 5000): Promise<number> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    Promise.allSettled(sends.map(f => f())),
+    new Promise(r => { timer = setTimeout(r, ms) }),
+  ])
+  clearTimeout(timer)
+  return unsaved()
 }

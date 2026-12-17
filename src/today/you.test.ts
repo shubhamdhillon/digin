@@ -1,10 +1,12 @@
 /* The You page: what a change does to the plan, the drift notice, and what's still only on this phone before sign-out. */
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { defaultAnswers, type Answers } from '../onboarding/answers'
 import { makeTargets } from '../lib/makePlan'
 import { stampJournal } from './merge'
 import { emptyDay, withDay, type Journal } from './log'
-import { applyAnswers, drift, effects, kgLeft, markOf, planNumbers, unsavedCount, withTrainingDays } from './you'
+import {
+  applyAnswers, confirmLine, confirmRows, drift, kgLeft, markOf, planMoves, planNumbers, savedToast, saveBeforeSignOut, unsavedCount, withTrainingDays,
+} from './you'
 
 /** A plan the app made, with the numbers it worked out */
 function madePlan(more: Partial<Answers> = {}): Answers {
@@ -19,62 +21,65 @@ const uploadedPlan = (more: Partial<Answers> = {}): Answers => ({
   ...defaultAnswers, planSource: 'upload', goal: 'lose', weight: 84, myCalories: 1900, myProtein: 120, myWaterMl: 3000,
   myWorkoutDays: 5, byDate: '2027-03-14', myNumbersSet: true, ...more,
 })
-const change = (a: Answers, patch: Partial<Answers>, nowKg = a.weight) => effects(a, applyAnswers(a, patch), nowKg)
-const row = (r: ReturnType<typeof effects>, label: string) => r.rows.find(x => x.label === label)?.value
+const moves = (a: Answers, patch: Partial<Answers>) => planMoves(a, applyAnswers(a, patch))
+const rowOf = (a: Answers, patch: Partial<Answers>, label: string) =>
+  confirmRows(a, applyAnswers(a, patch)).find(x => x.label === label)?.value
 
-describe('what this changes', () => {
-  test('a made plan follows a new weight: calories and water move, and only those that move are listed', () => {
+describe('saving an answer: confirm only when a plan number moves', () => {
+  test('a new weight on a made plan moves calories and water: the confirm sheet lists them, old → new', () => {
     const a = madePlan()
     const b = applyAnswers(a, { weight: 92 })
-    const r = effects(a, b, 92)
     expect(b.myCalories).toBe(makeTargets(b).calories)
-    expect(row(r, 'Daily calories')).toBe(`${planNumbers(a).calories.toLocaleString('en-IN')} → ${planNumbers(b).calories.toLocaleString('en-IN')}`)
-    expect(row(r, 'Water')).toBe('3 L → 3.25 L')
-    expect(row(r, 'Workouts')).toBeUndefined()
-    expect(r.none).toBeNull()
+    expect(moves(a, { weight: 92 }).map(m => m.key)).toEqual(['calories', 'waterMl'])
+    expect(rowOf(a, { weight: 92 }, 'Daily calories')).toBe(`${planNumbers(a).calories.toLocaleString('en-IN')} → ${planNumbers(b).calories.toLocaleString('en-IN')}`)
+    expect(rowOf(a, { weight: 92 }, 'Water')).toBe('3 L → 3.25 L')
+    expect(rowOf(a, { weight: 92 }, 'Workouts')).toBeUndefined()
   })
 
-  test('the finish date is always there, and stays unless that is what he edited', () => {
+  test('the confirm sheet keeps the meals on a made plan and the finish date as it is', () => {
     const a = madePlan()
-    expect(row(change(a, { weight: 92 }), 'Finish date')).toBe('Stays 14 March')
-    expect(row(change(a, { byDate: '2027-04-02' }), 'Finish date')).toBe('14 March → 2 April')
-    expect(change(a, { byDate: '2027-04-02' }).none).toBe('Your plan numbers stay the same.')
+    expect(rowOf(a, { weight: 92 }, 'Meals')).toBe('Stay as they are')
+    expect(rowOf(a, { weight: 92 }, 'Finish date')).toBe('Stays 14 March')
+    expect(confirmLine(applyAnswers(a, { weight: 92 }), 'weight')).toBe('Your weight changes to 92 kg. This is what moves from today.')
+    expect(confirmLine(applyAnswers(a, withTrainingDays(a, ['mon', 'wed'])), 'days')).toBe('Your training days change to 2 a week. This is what moves from today.')
   })
 
-  test('nothing moves: the plan numbers stay the same', () => {
-    const r = change(madePlan(), { gymTime: 18 * 60 })
-    expect(r.rows.map(x => x.label)).toEqual(['Finish date'])
-    expect(r.none).toBe('Your plan numbers stay the same.')
+  test('nothing moves: no confirm, saved at once with "plan stays the same"', () => {
+    const a = madePlan()
+    expect(moves(a, { gymTime: 18 * 60 })).toEqual([])
+    expect(moves(a, { byDate: '2027-04-02' })).toEqual([])
+    expect(savedToast(a, applyAnswers(a, { gymTime: 18 * 60 }))).toBe('Saved. Your plan stays the same.')
   })
 
-  test('an uploaded plan sets its own numbers: a new weight moves none of them', () => {
+  test('an uploaded plan sets its own numbers: no confirm, and the toast says so', () => {
     const a = uploadedPlan()
-    const r = change(a, { weight: 92, workday: 'feet' })
-    expect(r.rows.map(x => x.label)).toEqual(['Finish date'])
-    expect(r.none).toBe('Your uploaded plan sets these numbers.')
+    expect(moves(a, { weight: 92, workday: 'feet' })).toEqual([])
+    expect(savedToast(a, applyAnswers(a, { weight: 92 }))).toBe('Saved. Your uploaded plan sets these numbers.')
   })
 
-  test('calories he set himself stay, and say so', () => {
+  test('after a move, the toast names the main number', () => {
+    const a = madePlan()
+    const b = applyAnswers(a, { weight: 92 })
+    expect(savedToast(a, b)).toBe(`Plan updated. ${planNumbers(b).calories.toLocaleString('en-IN')} calories a day.`)
+  })
+
+  test('calories he set himself stay put, so only what does move asks', () => {
     const a = { ...madePlan(), myCalories: 1625 }
     const b = applyAnswers(a, { weight: 92 })
     expect(b.myCalories).toBe(1625)
-    expect(row(effects(a, b, 92), 'Daily calories')).toBe('Stays 1,625, your own number')
+    expect(moves(a, { weight: 92 }).map(m => m.key)).not.toContain('calories')
   })
 
-  test('training days move the week, and a made plan\'s calories with them', () => {
+  test("training days move the week, and a made plan's calories with them", () => {
     const a = madePlan()
     const b = applyAnswers(a, withTrainingDays(a, ['mon', 'tue', 'wed', 'thu', 'fri', 'sat']))
     expect(planNumbers(b).workouts).toBe(6)
-    expect(row(effects(a, b, 84), 'Workouts')).toBe('4 → 6 a week')
-  })
-
-  test('a new goal on a made plan keeps the meals', () => {
-    expect(row(change(madePlan(), { goal: 'steady' }), 'Meals')).toBe('Stay as they are')
+    expect(confirmRows(a, b).find(x => x.label === 'Workouts')?.value).toBe('4 a week → 6 a week')
   })
 
   test('goal weight: kilos to go when losing, to gain when building', () => {
-    expect(row(change(madePlan(), { target: 75 }, 84), 'Journey')).toBe('9 kg to go')
-    expect(row(change(madePlan({ goal: 'muscle' }), { target: 70 }, 66), 'Journey')).toBe('4 kg to gain')
+    expect(kgLeft('lose', 75, 84)).toBe('9 kg to go')
+    expect(kgLeft('muscle', 70, 66)).toBe('4 kg to gain')
     expect(kgLeft('lose', 75, 74.5)).toBeNull()
   })
 })
@@ -125,5 +130,35 @@ describe('unsaved changes before sign-out', () => {
     const synced = meal(base(), 'm0', 1000)
     const mark = markOf(synced, DEV)
     expect(unsavedCount(meal(synced, 'm1', 2000), mark, DEV, true)).toBe(2)
+  })
+
+  test('signing out right after a change: the sends go through, so no warning', async () => {
+    let j = meal(base(), 'm0', 1000)
+    let mark = markOf(j, DEV)
+    j = meal(j, 'm1', Date.now())   // saved a moment ago, not synced yet
+    let setupUnsent = true
+    const n = await saveBeforeSignOut(
+      [async () => { setupUnsent = false }, async () => { mark = markOf(j, DEV) }],
+      () => unsavedCount(j, mark, DEV, setupUnsent),
+    )
+    expect(n).toBe(0)
+  })
+
+  test('signing out offline right after a change: the sends fail, so the warning counts what would be lost', async () => {
+    let j = meal(base(), 'm0', 1000)
+    const mark = markOf(j, DEV)
+    j = meal(j, 'm1', Date.now())
+    const n = await saveBeforeSignOut([async () => false, async () => false], () => unsavedCount(j, mark, DEV, true))
+    expect(n).toBe(2)
+  })
+
+  test('a send that hangs is given 5 seconds, then the warning', async () => {
+    vi.useFakeTimers()
+    try {
+      const j = meal(base(), 'm0', 1000)
+      const done = saveBeforeSignOut([() => new Promise(() => {})], () => unsavedCount(j, null, DEV, false))
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(await done).toBe(1)
+    } finally { vi.useRealTimers() }
   })
 })

@@ -1,5 +1,5 @@
 /* You: his plan's three numbers, his setup answers as rows, feedback and sign out. Opens from the round button on Today and Journey. */
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import BackButton from '../components/BackButton'
 import type { Answers } from '../onboarding/answers'
 import { fmtLitres } from '../onboarding/plan'
@@ -56,21 +56,57 @@ export function AnswerRow({ a, id, onOpen }: { a: Answers; id: RowId; onOpen: (i
   return <NavRow icon={<Line raw={ICONS[id]} />} label={ROWS[id].label} value={v.text} hint={v.hint} onClick={() => onOpen(id)} />
 }
 
+/** A number that counts from the last one it showed to the new one, once the sheet over it has gone */
+function useCountUp(value: number): number {
+  const [shown, setShown] = useState(value)
+  const was = useRef(value)
+  useEffect(() => {
+    const from = was.current
+    was.current = value
+    if (from === value) return
+    let raf = 0
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const t0 = performance.now() + (still ? 0 : 250), ms = still ? 0 : 600
+    const tick = (t: number) => {
+      const p = ms ? Math.max(0, Math.min(1, (t - t0) / ms)) : 1
+      setShown(from + (value - from) * (1 - Math.pow(1 - p, 3)))
+      if (p < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [value])
+  return shown
+}
+
+/** A plan tile: flat card, the drawing, the number (counting up when it changes), and what it's per */
+function PlanTile({ img, value, show, unit, label, onClick }: {
+  img: string; value: number; show: (n: number) => string; unit: string; label: string; onClick: () => void
+}) {
+  const n = useCountUp(value)
+  return (
+    <button type="button" className="you-tile" onClick={onClick} aria-label={`${label}: ${show(value)} ${unit}. Why this number`}>
+      <img src={img} alt="" />
+      <b>{show(n)}</b>
+      <span>{unit}</span>
+    </button>
+  )
+}
+
 function Card({ children }: { children: ReactNode }) {
   return <div className="you-card">{children}</div>
 }
 
-export function YouView({ a, name, drift, onBack, onRow, onTile, onDrift, onFeedback, onSignOut }: {
-  a: Answers; name: string
+export function YouView({ a, name, drift, signingOut, onBack, onRow, onTile, onDrift, onFeedback, onSignOut }: {
+  a: Answers; name: string; signingOut: boolean
   drift: { title: string; line: string; kg: number } | null
   onBack: () => void; onRow: (id: RowId) => void; onTile: (t: Tile) => void; onDrift: (kg: number) => void
   onFeedback: () => void; onSignOut: () => void
 }) {
   const p = planNumbers(a)
-  const tiles: { t: Tile; img: string; num: string; unit: string; label: string }[] = [
-    { t: 'cal', img: bowl, num: p.calories.toLocaleString('en-IN'), unit: 'a day', label: 'Calories' },
-    { t: 'workouts', img: dumbbell, num: String(p.workouts), unit: 'a week', label: 'Workouts' },
-    { t: 'water', img: bottle, num: `${fmtLitres(p.waterMl)} L`, unit: 'a day', label: 'Water' },
+  const tiles: { t: Tile; img: string; value: number; show: (n: number) => string; unit: string; label: string }[] = [
+    { t: 'cal', img: bowl, value: p.calories, show: n => Math.round(n).toLocaleString('en-IN'), unit: 'a day', label: 'Calories' },
+    { t: 'workouts', img: dumbbell, value: p.workouts, show: n => String(Math.round(n)), unit: 'a week', label: 'Workouts' },
+    { t: 'water', img: bottle, value: p.waterMl, show: n => `${fmtLitres(Math.round(n / 10) * 10)} L`, unit: 'a day', label: 'Water' },
   ]
   return (
     <div className="you">
@@ -89,13 +125,7 @@ export function YouView({ a, name, drift, onBack, onRow, onTile, onDrift, onFeed
 
       <h2 className="you__group">Your plan</h2>
       <div className="you-tiles">
-        {tiles.map(x => (
-          <button key={x.t} type="button" className="you-tile" onClick={() => onTile(x.t)} aria-label={`${x.label}: ${x.num} ${x.unit}. Why this number`}>
-            <img src={x.img} alt="" />
-            <b>{x.num}</b>
-            <span>{x.unit}</span>
-          </button>
-        ))}
+        {tiles.map(x => <PlanTile key={x.t} img={x.img} value={x.value} show={x.show} unit={x.unit} label={x.label} onClick={() => onTile(x.t)} />)}
       </div>
 
       {GROUPS.map(g => {
@@ -112,7 +142,7 @@ export function YouView({ a, name, drift, onBack, onRow, onTile, onDrift, onFeed
       <div className="you__end">
         <Card>
           <NavRow icon={<Line raw={iChat} />} label="Share feedback" onClick={onFeedback} />
-          <NavRow icon={<Line raw={iSignOut} />} label="Sign out" onClick={onSignOut} />
+          <NavRow icon={<Line raw={iSignOut} />} label={signingOut ? 'Signing out…' : 'Sign out'} disabled={signingOut} onClick={onSignOut} />
         </Card>
       </div>
       <p className="you__version">digin {VERSION}</p>

@@ -11,9 +11,12 @@ import type { Journal } from './log'
 const AFTER_CHANGE = 1500
 const EVERY = 60_000
 
-/** Returns kick(): call it after saving a change. adopt() takes in what other devices added.
-    synced() is told what the account has, each time it confirms a sync (the sign-out check counts what came after). */
-export function useJournalSync(jRef: MutableRefObject<Journal>, adopt: (j: Journal) => void, synced?: (account: Journal) => void): () => void {
+/** kick(): call it after saving a change. flush(): sync now and say whether the account confirmed it (signing out).
+    adopt() takes in what other devices added. synced() is told what the account has, each time it confirms a sync
+    (the sign-out check counts what came after). */
+export function useJournalSync(jRef: MutableRefObject<Journal>, adopt: (j: Journal) => void, synced?: (account: Journal) => void): {
+  kick: () => void; flush: () => Promise<boolean>
+} {
   const told = useRef(synced)
   told.current = synced
   const busy = useRef(false)
@@ -45,6 +48,17 @@ export function useJournalSync(jRef: MutableRefObject<Journal>, adopt: (j: Journ
     timer.current = window.setTimeout(run, AFTER_CHANGE)
   }, [run])
 
+  const flush = useCallback(async (): Promise<boolean> => {
+    window.clearTimeout(timer.current)
+    const sent = jRef.current
+    const merged = await syncJournal(sent).catch(() => null)
+    if (!merged) return false
+    told.current?.(merged)
+    const next = jRef.current !== sent ? mergeJournal(jRef.current, merged) : merged
+    if (!sameJournal(next, jRef.current)) adopt(next)
+    return true
+  }, [jRef, adopt])
+
   useEffect(() => {
     void run()
     const visible = () => document.visibilityState === 'visible'
@@ -61,5 +75,5 @@ export function useJournalSync(jRef: MutableRefObject<Journal>, adopt: (j: Journ
     }
   }, [run])
 
-  return kick
+  return { kick, flush }
 }

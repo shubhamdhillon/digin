@@ -179,9 +179,11 @@ export function NeedsLine({ text, onClick }: { text: string; onClick?: () => voi
 
 /** A row that opens something: an icon, the label, a value on the right in muted text, a small chevron.
     On a card (the You page) or straight on a sheet (a "why" sheet's Built from). hint: the value in the hint colour. */
-export function NavRow({ icon, label, value, hint, onClick }: { icon: ReactNode; label: string; value?: string; hint?: boolean; onClick: () => void }) {
+export function NavRow({ icon, label, value, hint, disabled, onClick }: {
+  icon: ReactNode; label: string; value?: string; hint?: boolean; disabled?: boolean; onClick: () => void
+}) {
   return (
-    <button type="button" className="kit-navrow" onClick={onClick}>
+    <button type="button" className="kit-navrow" onClick={onClick} disabled={disabled}>
       <span className="kit-navrow__icon">{icon}</span>
       <span className="kit-navrow__label">{label}</span>
       {value !== undefined && <span className={`kit-navrow__value${hint ? ' is-hint' : ''}`}>{value}</span>}

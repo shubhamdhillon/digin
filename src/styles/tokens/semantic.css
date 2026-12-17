@@ -12,6 +12,7 @@
     --sheet: #1A191E;           /* a bottom sheet over the dimmed screen */
     --field: var(--char-950);   /* a text field on a sheet: darker than the sheet */
     --second-fill: #28262E;     /* the second button on a sheet: one tone lighter than the sheet */
+    --card-raised: #2A2833;     /* a small control on the ground, one step lighter than a card (the You button) */
     --card: #121115;            /* Today's and Journey's big cards (week, journey, install) and the nav bar */
     --day-off: #221F19;         /* a day square for a day that went off plan */
     --surface-border: var(--char-800);
@@ -27,6 +28,7 @@
     --sheet: var(--forest-900);
     --field: var(--forest-950);
     --second-fill: var(--forest-800);
+    --card-raised: var(--forest-850);
     --card: var(--forest-900);
     --day-off: #2A2619;
     --surface-border: var(--forest-800);
@@ -117,6 +119,7 @@
     --sheet: #FFFFFF;
     --field: #F7F5F1;
     --second-fill: #EFECE6;
+    --card-raised: #F0EDE7;
     --card: #FFFFFF;
     --day-off: #F6E6DC;
     --off-plan: #C25E3B;

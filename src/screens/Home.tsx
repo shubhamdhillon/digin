@@ -41,8 +41,10 @@ import { fmtKg, lastBefore, latestWeight, trendOf, weighCard, withWeight } from 
 import { addedText, addWater, fixSizes, forgetLast, forgetWaterLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
 import { ICON, NAV } from '../today/palette'
 import { YouView } from '../today/YouView'
-import { EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
-import { applyAnswers, drift as driftOf, markOf, unsavedCount, type RowId, type SyncMark, type Tile } from '../today/you'
+import { ConfirmSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
+import {
+  applyAnswers, drift as driftOf, markOf, planMoves, savedToast, saveBeforeSignOut, unsavedCount, type RowId, type SyncMark, type Tile,
+} from '../today/you'
 
 type SheetState =
   | { kind: 'meal'; key: string; id: string }
@@ -57,7 +59,8 @@ type SheetState =
   | { kind: 'walk'; key: string }
   | { kind: 'plus' }
   | { kind: 'night'; key: string; mealId?: string }
-  | { kind: 'you-edit'; row: RowId; start?: number }
+  | { kind: 'you-edit'; row: RowId; start?: number; keep?: Partial<Answers> }
+  | { kind: 'you-confirm'; row: RowId; patch: Partial<Answers> }
   | { kind: 'you-why'; tile: Tile }
   | { kind: 'feedback' }
   | { kind: 'signout'; n: number }
@@ -78,12 +81,20 @@ function writeCache(who: string, a: Answers) {
    account the way setup saves it. Until the account has it, the phone's copy wins and it's sent again. */
 const UNSENT = (who: string) => `digin.setup.unsent.${who || 'me'}`
 const isUnsent = (who: string) => { try { return localStorage.getItem(UNSENT(who)) === '1' } catch { return false } }
-function sendSetup(who: string, a: Answers) {
+/** Each send is numbered: only the newest one clears "not sent", so an older one finishing late can't hide a newer change */
+let setupSends = 0
+function sendSetup(who: string, a: Answers): Promise<boolean> {
   try { localStorage.setItem(UNSENT(who), '1') } catch { /* ignore */ }
-  if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) return
-  supabase.auth.updateUser({ data: { setup: a } })
-    .then(({ error }) => { if (!error) try { localStorage.removeItem(UNSENT(who)) } catch { /* ignore */ } })
-    .catch(() => { /* sent again when the phone is back online */ })
+  if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) return Promise.resolve(false)
+  const mine = ++setupSends
+  return supabase.auth.updateUser({ data: { setup: a } })
+    .then(({ error }) => {
+      // Not his details: only what went wrong, so a failing save shows up in the browser's console
+      if (error) { console.warn('Setup answers not saved to the account:', error.status, error.message); return false }
+      if (mine === setupSends) try { localStorage.removeItem(UNSENT(who)) } catch { /* ignore */ }
+      return true
+    })
+    .catch(() => false)   // sent again when the phone is back online
 }
 /* His name from the Google account, kept on the phone so the You button never waits for the network */
 const NAME = (who: string) => `digin.name.${who || 'me'}`
@@ -204,7 +215,16 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
     if (signedOut.current) return
     try { localStorage.setItem(MARK(who), JSON.stringify(markOf(account, deviceId()))) } catch { /* ignore */ }
   }, [who])
-  const kick = useJournalSync(jRef, adopt, synced)
+  const { kick, flush } = useJournalSync(jRef, adopt, synced)
+  // Answers the account doesn't have yet go again when the phone is back online or the app comes back to the front
+  const aRef = useRef(a)
+  aRef.current = a
+  useEffect(() => {
+    const again = () => { if (document.visibilityState === 'visible' && isUnsent(who)) void sendSetup(who, aRef.current) }
+    window.addEventListener('online', again)
+    document.addEventListener('visibilitychange', again)
+    return () => { window.removeEventListener('online', again); document.removeEventListener('visibilitychange', again) }
+  }, [who])
   // Every change is stamped against what was there before, so it can be merged with other devices
   const store = useCallback((next: Journal) => { adopt(stampJournal(jRef.current, next)); kick() }, [adopt, kick])
   const lastAction = useRef(0)
@@ -509,11 +529,29 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
     forgetPerson(who)
     onSignOut()
   }
-  /** Straight out when everything has reached the account; otherwise say what would be lost first */
-  const signOut = () => {
-    const n = unsavedCount(jRef.current, readMark(who), deviceId(), isUnsent(who))
-    if (n > 0) setSheet({ kind: 'signout', n })
+  /** Send everything now and wait for it (up to 5 seconds). Out when the account has it all; otherwise say what would be lost. */
+  const [signingOut, setSigningOut] = useState(false)
+  const signOut = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    const n = await saveBeforeSignOut(
+      [() => (isUnsent(who) ? sendSetup(who, aRef.current) : Promise.resolve(true)), flush],
+      () => unsavedCount(jRef.current, readMark(who), deviceId(), isUnsent(who)),
+    )
+    if (n > 0) { setSigningOut(false); setSheet({ kind: 'signout', n }) }
     else void signOutNow()
+  }
+  /** Saving an answer: straight away when no plan number moves; otherwise the confirm sheet first */
+  const saveAnswer = (row: RowId, patch: Partial<Answers>) => {
+    const next = applyAnswers(a, patch)
+    if (planMoves(a, next).length) setSheet({ kind: 'you-confirm', row, patch })
+    else finishSave(next)
+  }
+  const finishSave = (next: Answers) => {
+    const text = savedToast(a, next)
+    onAnswers(next)
+    close()
+    setToast({ id: Date.now(), text })
   }
 
   const close = () => {
@@ -594,8 +632,13 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
           }} />
       }
       case 'you-edit':
-        return <EditSheet key={sheet.row} a={a} id={sheet.row} start={sheet.start} nowKg={nowKg} onClose={close}
-          onSave={patch => { onAnswers(applyAnswers(a, patch)); close() }} />
+        return <EditSheet key={sheet.row} a={a} id={sheet.row} start={sheet.start} keep={sheet.keep} nowKg={nowKg} onClose={close}
+          onSave={patch => saveAnswer(sheet.row, patch)} />
+      case 'you-confirm': {
+        const { row, patch } = sheet
+        return <ConfirmSheet a={a} next={applyAnswers(a, patch)} id={row} onClose={close}
+          onUpdate={() => finishSave(applyAnswers(a, patch))} onCancel={() => setSheet({ kind: 'you-edit', row, keep: patch })} />
+      }
       case 'you-why':
         return <WhySheet a={a} tile={sheet.tile} onClose={close} onRow={row => setSheet({ kind: 'you-edit', row })} />
       case 'feedback':
@@ -639,10 +682,10 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
 
       {you && (
         <div className="you-page">
-          <YouView a={a} name={me} drift={drift} onBack={() => setYou(false)}
+          <YouView a={a} name={me} drift={drift} signingOut={signingOut} onBack={() => setYou(false)}
             onRow={row => setSheet({ kind: 'you-edit', row })} onTile={tile => setSheet({ kind: 'you-why', tile })}
             onDrift={kg => setSheet({ kind: 'you-edit', row: 'weight', start: kg })}
-            onFeedback={() => setSheet({ kind: 'feedback' })} onSignOut={signOut} />
+            onFeedback={() => setSheet({ kind: 'feedback' })} onSignOut={() => void signOut()} />
         </div>
       )}
 

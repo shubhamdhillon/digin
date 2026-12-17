@@ -9,7 +9,7 @@ import { DAY_NAME, WEEKDAYS, type Weekday } from './plan'
 import { MAX_KG, MIN_KG, readKg } from './weight'
 import { AnswerRow } from './YouView'
 import {
-  applyAnswers, effects, kgText, lowestTarget, onlyKeys, ROWS, tileWhy, trainingDays, withTrainingDays,
+  confirmLine, confirmRows, kgText, lowestTarget, onlyKeys, ROWS, tileWhy, trainingDays, withTrainingDays,
   type RowId, type Tile,
 } from './you'
 
@@ -31,14 +31,16 @@ const NUMBERS: Partial<Record<RowId, { title: string; unit: string; step: number
   target: { title: 'Your goal weight', unit: 'kg', step: 0.1, min: lowestTarget, max: MAX_KG, key: 'target' },
 }
 
-/** Change one answer. The setup question, then what it changes, then Save.
-    start: a number to open on (the drift card's weigh-in trend). nowKg: what he weighs now, for "kg to go". */
-export function EditSheet({ a, id, start, nowKg, onClose, onSave }: {
-  a: Answers; id: RowId; start?: number; nowKg: number
+/** Change one answer: the setup question, then Save. What it moves is asked after, only when a plan number moves.
+    start: a number to open on (the drift card's weigh-in trend). keep: his pick, when he comes back from the confirm sheet.
+    nowKg: what he weighs now. */
+export function EditSheet({ a, id, start, keep, nowKg, onClose, onSave }: {
+  a: Answers; id: RowId; start?: number; keep?: Partial<Answers>; nowKg: number
   onClose: () => void; onSave: (patch: Partial<Answers>) => void
 }) {
   const num = NUMBERS[id]
   const first = (): Answers => {
+    if (keep) return { ...a, ...keep }
     if (!num) return a
     const lo = num.min(a)
     const open = start ?? (num.key === 'target' ? a.target ?? (a.goal === 'muscle' ? nowKg + 3 : nowKg - 5) : a[num.key])
@@ -51,7 +53,6 @@ export function EditSheet({ a, id, start, nowKg, onClose, onSave }: {
   const area = useVisibleArea(typing)
   const set = (p: Partial<Answers>) => setDraft(d => ({ ...d, ...onlyKeys(id, p) }))
   const patch = onlyKeys(id, draft)
-  const fx = effects(a, applyAnswers(a, patch), nowKg)
   const q = ROWS[id].setup ? setupQuestion(ROWS[id].setup!) : null
 
   let title = ROWS[id].label, line: string | undefined, body: ReactNode = null
@@ -88,15 +89,24 @@ export function EditSheet({ a, id, start, nowKg, onClose, onSave }: {
     <Sheet onClose={onClose} label={title} area={area}>
       <SheetHead title={title} line={line} />
       {body}
-      {!typing && (
-        <section className="you-fx" aria-label="What this changes">
-          <p className="you-fx__title">What this changes</p>
-          {fx.none && <p className="you-fx__none">{fx.none}</p>}
-          {fx.rows.map(r => <p key={r.label} className="you-fx__row"><span>{r.label}</span><b>{r.value}</b></p>)}
-        </section>
-      )}
       <MainButton onClick={() => onSave(patch)} disabled={!valid}>Save</MainButton>
       {id === 'target' && a.target !== undefined && !typing && <QuietLink onClick={() => onSave({ target: undefined })}>Remove goal weight</QuietLink>}
+    </Sheet>
+  )
+}
+
+/** After Save, when a plan number moves: what moves, old → new. Cancel goes back to the question with his pick kept. */
+export function ConfirmSheet({ a, next, id, onClose, onUpdate, onCancel }: {
+  a: Answers; next: Answers; id: RowId; onClose: () => void; onUpdate: () => void; onCancel: () => void
+}) {
+  return (
+    <Sheet onClose={onClose} label="Update your plan?">
+      <SheetHead title="Update your plan?" line={confirmLine(next, id)} />
+      <section className="you-fx" aria-label="What moves">
+        {confirmRows(a, next).map(r => <p key={r.label} className="you-fx__row"><span>{r.label}</span><b>{r.value}</b></p>)}
+      </section>
+      <MainButton onClick={onUpdate}>Update plan</MainButton>
+      <SecondButton onClick={onCancel}>Cancel</SecondButton>
     </Sheet>
   )
 }

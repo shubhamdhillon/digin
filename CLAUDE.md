@@ -57,6 +57,7 @@ Styles live in `src/styles/`, in cascade layers: reset → tokens → base → c
 | `--surface-border` | The border of a `--surface` card; scrollbar thumb |
 | `--surface-lip` | The darker bottom edge that makes a card look pressable |
 | `--card` | Today's and Journey's big cards (week, journey, install) and the nav bar |
+| `--card-raised` | A small control on the ground, one step lighter than a card (the You button) |
 | `--sheet` | A bottom sheet |
 | `--field` | The text field on a sheet (darker than the sheet) |
 | `--second-fill` | The second button on a sheet: a soft fill one tone lighter than the sheet |
