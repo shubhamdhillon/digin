@@ -162,8 +162,9 @@ export function QuietLine({ children }: { children: ReactNode }) {
   return <p className="kit-quiet">{children}</p>
 }
 
-/** The quiet line above the main button: what still needs calories */
-export function NeedsLine({ text }: { text: string }) {
+/** The quiet line above the main button: what still needs calories. With onClick, tapping it opens that food. */
+export function NeedsLine({ text, onClick }: { text: string; onClick?: () => void }) {
+  if (onClick) return <button type="button" className="kit-hint-line kit-hint-line--tap" onClick={onClick}><i className="kit-needs" />{text}</button>
   return <p className="kit-hint-line"><i className="kit-needs" />{text}</p>
 }
 

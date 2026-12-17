@@ -470,6 +470,7 @@ function HomeIn({ who, a }: { who: string; a: Answers }) {
       case 'day':
         return <DaySheet ctx={ctx} dayKey={sheet.key} onClose={close}
           onWalk={() => setSheet({ kind: 'walk', key: sheet.key })}
+          onNeeds={spot => ('meal' in spot ? setSheet({ kind: 'meal', key: sheet.key, id: spot.meal }) : openExtras(sheet.key, { index: spot.extra }))}
           onFill={() => { const k = sheet.key; setSheetRaw(null); setClosing(false); navigate('forward', () => { setFillKey(k); setTab('today') }) }} />
       case 'week':
         return <WeekSheet ctx={ctx} monday={sheet.monday} onClose={close} onDay={key => setSheet({ kind: 'day', key })} />

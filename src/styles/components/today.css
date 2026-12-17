@@ -59,7 +59,8 @@
   .sq--sm { width: 18px; height: 18px; border-radius: 6px; }
   .sq--lg { width: 52px; height: 52px; border-radius: 16px; }
   .sq--full { background: var(--action); }
-  .sq--part { background: linear-gradient(to top, var(--action) 50%, var(--key-chip) 50%); }
+  /* Part of a day: a soft tint of the action colour, with a ~ wave in it */
+  .sq--part { background: color-mix(in srgb, var(--action) 20%, var(--key-chip)); color: var(--action); }
   .sq--off { background: var(--day-off); }
   .sq--before { opacity: 0.35; }
   .sq--today { box-shadow: inset 0 0 0 2px var(--choice); }
