@@ -13,6 +13,8 @@ import {
   type Ctx, type DayEval, type NeedsSpot,
 } from './score'
 import { ICON } from './palette'
+import { SIZES, sizeLabel, waterText } from './water'
+import type { Container } from '../onboarding/answers'
 
 /* ---------- Day sheet ---------- */
 
@@ -207,12 +209,16 @@ export function RestSheet({ owed, onClose, onYes }: { owed: { key: string; name:
 
 /* ---------- Water (hold) ---------- */
 
-export function WaterSheet({ n, goal, word, onClose, onRemove }: { n: number; goal: number; word: [string, string]; onClose: () => void; onRemove: () => void }) {
+/** Hold on the water tile: a size chip adds that size once and makes it what a tap adds. Or take away the last. */
+export function WaterSheet({ ml, goal, usual, onClose, onAdd, onRemove }: {
+  ml: number; goal: number; usual: Container; onClose: () => void
+  onAdd: (c: Container) => void; onRemove: () => void
+}) {
   return (
     <Sheet onClose={onClose} label="Water">
-      <SheetHead icon={<WaterDrop level={n / goal} size={40} />} title="Water" line={`${n} of ${goal} ${goal === 1 ? word[0] : word[1]} so far.`} />
-      {n > 0 && <MainButton onClick={onRemove}>Remove one {word[0]}</MainButton>}
-      <QuietLink onClick={onClose}>Cancel</QuietLink>
+      <SheetHead icon={<WaterDrop level={ml / goal} size={40} />} title="Water" line={`${waterText(ml, goal)} so far.`} />
+      <Chips wrap label="Add" items={SIZES.map(s => s.label)} marked={sizeLabel(usual)} onPick={label => onAdd(SIZES.find(s => s.label === label)!.c)} />
+      {ml > 0 && <QuietLink onClick={onRemove}>Remove last</QuietLink>}
     </Sheet>
   )
 }

@@ -56,16 +56,23 @@ export function weeksRange(a: Answers): [number, number] | null {
   return [Math.ceil(diff / fast), Math.ceil(diff / slow)]
 }
 
-function waterLine(a: Answers, ml: number): PlanLine {
+/** The day's water goal in ml: the plan's own amount, to the nearest 250 ml. What he drinks from never moves it.
+    Every place that shows the goal (setup's summary, Today) gets it from here, through buildPlan's waterMl. */
+export const waterGoalMl = (ml: number) => Math.max(250, Math.round(ml / 250) * 250)
+
+/** "2.25" for 2,250 ml: litres, no trailing zeros */
+export const fmtLitres = (ml: number) => String(Number((ml / 1000).toFixed(2)))
+
+/** Litres first, the count in what he drinks from as a rough guide: "2 L a day, about 3 bottles" */
+function waterLine(a: Answers, ml: number, more = ' A little more on hot days and workout days.'): PlanLine {
   const c = a.container ?? 'glass'
   const count = Math.max(1, Math.round(ml / containerMl[c]))
   const [one, many] = containerName[c]
-  const litres = (count * containerMl[c] / 1000).toFixed(1).replace('.0', '')
   return {
     key: 'water', group: 'day',
     label: 'Water',
-    value: `${count} ${count === 1 ? one : many}`,
-    reason: `About ${litres} L. A little more on hot days and workout days.`,
+    value: `${fmtLitres(ml)} L a day`,
+    reason: `About ${count} ${count === 1 ? one : many}.${more}`,
   }
 }
 
@@ -115,7 +122,7 @@ export function buildPlan(a: Answers): Plan {
         better: 'Keeps you strong and full. Most Indian meals fall short here.',
       }[a.goal ?? 'steady']
 
-  const waterMl = Math.min(Math.max(a.weight * 35, 2000), 3500)
+  const waterMl = waterGoalMl(Math.min(Math.max(a.weight * 35, 2000), 3500))
 
   const lifts = a.goal === 'recomp' || a.goal === 'muscle'
   const move: PlanLine = lifts
@@ -184,15 +191,12 @@ export function buildPlan(a: Answers): Plan {
 const dayName: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
 
 function ownPlan(a: Answers): Plan {
-  // Water is counted in whatever they drink from. The day's amount comes from their plan, or 2 litres.
-  const c = a.container ?? 'glass'
-  const count = Math.max(1, Math.round((a.myWaterMl ?? 2000) / containerMl[c]))
-  const waterMl = count * containerMl[c]
-  const [one, many] = containerName[c]
+  // The day's water comes from their plan, or 2 litres
+  const waterMl = waterGoalMl(a.myWaterMl ?? 2000)
   const lines: PlanLine[] = [
     { key: 'cal', group: 'hero', label: 'Calories', value: fmt(a.myCalories), reason: '' },
     { key: 'protein', group: 'day', label: 'Protein', value: `${a.myProtein} g`, reason: '' },
-    { key: 'water', group: 'day', label: 'Water', value: `${count} ${count === 1 ? one : many}`, reason: `About ${(waterMl / 1000).toFixed(2).replace(/\.?0+$/, '')} L.` },
+    waterLine(a, waterMl, ''),
     { key: 'move', group: 'week', label: 'Workouts', value: a.myWorkoutDays ? `${a.myWorkoutDays} days` : 'Not planned yet', reason: '' },
     { key: 'weigh', group: 'week', label: 'Check-in', value: `${dayName[a.weighIn ?? 'mon']} morning`, reason: a.goal === 'recomp' ? 'Weight, plus waist and arms every two weeks, since the scale barely moves.' : 'Weight before breakfast, once a week.' },
   ]

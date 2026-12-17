@@ -71,8 +71,14 @@ export interface DayLog {
   /** What was removed and when, so another device's copy doesn't bring it back.
    *  Keys: "m:<meal id>", "w" for the workout, or an extra's or walk's id. */
   removed?: Record<string, number>
-  /** Glasses of water per device: [added, taken away]. water is their total. */
+  /** The old water count (one container each), per device: [added, taken away]. water is their total.
+      Not added to any more: water is in ml now (see water.ts). */
   waterBy?: Record<string, [number, number]>
+  /** Water in ml, added since water went by size. waterMlBy holds it per device, [added, taken away]. */
+  waterMl?: number
+  waterMlBy?: Record<string, [number, number]>
+  /** What one old count is worth on this day, in ml. Written once, never changed. */
+  waterSize?: number
 }
 
 /** Where a remembered number came from: the reader (tagged with the reader that made it, so a later
