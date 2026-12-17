@@ -1,6 +1,7 @@
 /* Today: the week card, the workout and water, and the day's meals. */
 import { Art, WaterDrop } from './Art'
 import { fmtLitres, sizeSpoken, waterOf, waterText } from './water'
+import { weighCard } from './weight'
 import { useHold } from './useHold'
 import { WeekStrip } from './Week'
 import { catOf } from './food'
@@ -22,6 +23,7 @@ export interface TodayActions {
   exitFill: () => void
   openJourney: () => void
   extraOpen: (index: number) => void
+  weighOpen: () => void
 }
 
 
@@ -72,6 +74,8 @@ export function TodayView({ ctx, viewKey, fill, justLit, act }: {
         <WorkoutTile ctx={ctx} viewKey={viewKey} lit={justLit.has(`${viewKey}:workout`)} act={act} />
         <WaterTile ctx={ctx} viewKey={viewKey} lit={justLit.has(`${viewKey}:water`)} act={act} />
       </div>
+
+      {!fill && <WeighCard ctx={ctx} onOpen={act.weighOpen} />}
 
       <div className="section-head">
         <h2>Meals</h2>
@@ -198,6 +202,21 @@ function WorkoutTile({ ctx, viewKey, lit, act }: { ctx: Ctx; viewKey: string; li
       <span className="tile__icon">{icon}</span>
       <b className="tile__name">{name}</b>
       <span className="tile__sub">{sub}</span>
+    </button>
+  )
+}
+
+/** On his weigh-in day until a weight is saved; missed, once more the next day */
+function WeighCard({ ctx, onOpen }: { ctx: Ctx; onOpen: () => void }) {
+  const due = weighCard(ctx.j, ctx.today, ctx.a.weighIn ?? 'mon')
+  if (!due) return null
+  return (
+    <button type="button" className="weighcard" onClick={onOpen}>
+      <span>
+        <b className="weighcard__title">{due === 'due' ? 'Weigh-in morning' : 'Weigh in today'}</b>
+        <span className="weighcard__line">Before breakfast, after the loo.</span>
+      </span>
+      <svg width="8" height="14" viewBox="0 0 7 12" aria-hidden="true"><path d="M1.2 1.2 5.6 6l-4.4 4.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </button>
   )
 }

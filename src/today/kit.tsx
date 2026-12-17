@@ -7,7 +7,7 @@
   The behaviour behind them (useOnline, useTapAway, useRemoved, withRemoved) is in kitHooks.tsx.
   Styles in styles/components/kit.css.
 */
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 /* ---------- Header ---------- */
 
@@ -187,3 +187,46 @@ export const SendIcon = () => svg(<path d="M12 19V5M6 11l6-6 6 6" />, 20)
 export const WarnIcon = () => (
   <span className="kit-warn" role="img" aria-label="Needs calories">{svg(<><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></>, 20)}</span>
 )
+
+/**
+ * A number with − and + either side (the weight sheet). Tapping the number types it, on a decimal keyboard.
+ * read: what typed text counts as a number (null when it doesn't); onChange gets null while the text isn't one.
+ * typing: told when the keyboard opens and closes, so the sheet can sit on it.
+ */
+export function NumberStep({ value, step, min, max, unit, label, read, show, onChange, typing }: {
+  value: number; step: number; min: number; max: number; unit: string; label: string
+  read: (text: string) => number | null; show: (n: number) => string
+  onChange: (n: number | null) => void; typing?: (on: boolean) => void
+}) {
+  const [text, setText] = useState<string | null>(null)
+  const nudge = (by: number) => onChange(Math.min(max, Math.max(min, Math.round((value + by) / step) * step)))
+  const start = () => { setText(show(value)); typing?.(true) }
+  const stop = () => {
+    // Text that isn't a number we take goes back to the last one that was
+    if (text !== null && read(text) === null) onChange(value)
+    setText(null)
+    typing?.(false)
+  }
+  return (
+    <div className="kit-step" role="group" aria-label={label}>
+      <button type="button" className="kit-step__btn" aria-label={`Less, ${step} ${unit}`} onClick={() => nudge(-step)} disabled={value <= min}>−</button>
+      {text === null
+        ? <button type="button" className="kit-step__num" onClick={start} aria-label={`${show(value)} ${unit}. Tap to type it`}>{show(value)}<small>{unit}</small></button>
+        : (
+          <label className="kit-step__num is-typing">
+            <input autoFocus inputMode="decimal" enterKeyHint="done" aria-label={label} value={text}
+              onChange={ev => {
+                const t = ev.target.value
+                // Digits and one point (or comma), one decimal at most
+                if (!/^\d{0,3}([.,]\d?)?$/.test(t)) return
+                setText(t)
+                onChange(read(t))
+              }}
+              onBlur={stop} onKeyDown={ev => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur() }} />
+            <small>{unit}</small>
+          </label>
+        )}
+      <button type="button" className="kit-step__btn" aria-label={`More, ${step} ${unit}`} onClick={() => nudge(step)} disabled={value >= max}>+</button>
+    </div>
+  )
+}

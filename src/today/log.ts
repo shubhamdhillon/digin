@@ -112,6 +112,8 @@ export interface Journal {
   itemKcal?: Record<string, ItemKcal>
   /** Every food he has typed, with its number (see foods.ts) */
   foods?: Record<string, KnownFood>
+  /** His weight by date, one per date (see weight.ts) */
+  weights?: Record<string, { kg: number; t?: number }>
 }
 
 export type FoodCat = 'home' | 'fruit' | 'pizza' | 'burger' | 'fried' | 'sweets' | 'packaged' | 'drinks' | 'takeaway' | 'other'
