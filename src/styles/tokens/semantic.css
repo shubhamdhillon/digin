@@ -103,6 +103,10 @@
     --error-lip: var(--coral-600);
     --error-text: var(--coral-300);
     --error-ink: var(--coral-200);
+    /* Erasing or deleting for good: only Start over's and Delete account's buttons. Not for error messages. */
+    --danger: #E5484D;
+    --danger-lip: #A8282D;
+    --on-danger: #FFFFFF;
   }
 
   /*
@@ -157,6 +161,8 @@
     --live-tint: rgb(120 94 255 / 0.10);
     --error-text: #C23A2C;
     --error-ink: #9E2B1F;
+    --danger: #DC3E42;
+    --danger-lip: #B42D31;
 
     --line-strong: #D8D2C8;
     --box-line: #CFC9BF;

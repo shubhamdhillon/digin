@@ -27,6 +27,7 @@ export async function syncJournal(local: Journal): Promise<Journal | null> {
       const { error: e } = await supabase.from('journals').insert({ user_id: uid, data: local })
       if (!e) return local
       if (e.code === '23505') continue   // another device created it first: read that and merge
+      // Anything else, a deleted account included (23503: no such user), stops here: null, never a retry loop
       return null
     }
 

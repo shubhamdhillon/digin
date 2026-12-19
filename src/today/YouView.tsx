@@ -25,6 +25,8 @@ import iChat from '@phosphor-icons/core/assets/regular/chat-circle-text.svg?raw'
 import iSignOut from '@phosphor-icons/core/assets/regular/sign-out.svg?raw'
 import iUser from '@phosphor-icons/core/assets/regular/user.svg?raw'
 import iGauge from '@phosphor-icons/core/assets/regular/gauge.svg?raw'
+import iStartOver from '@phosphor-icons/core/assets/regular/arrow-counter-clockwise.svg?raw'
+import iBin from '@phosphor-icons/core/assets/regular/trash.svg?raw'
 import { NavRow } from './kit'
 import { applies, GROUPS, planNumbers, ROWS, rowValue, VERSION, type RowId, type Tile } from './you'
 
@@ -98,11 +100,12 @@ export function Card({ children }: { children: ReactNode }) {
   return <div className="you-card">{children}</div>
 }
 
-export function YouView({ a, name, drift, signingOut, onBack, onRow, onTile, onDrift, onFeedback, onSignOut }: {
+export function YouView({ a, name, drift, signingOut, onBack, onRow, onTile, onDrift, onFeedback, onSignOut, onStartOver, onDelete }: {
   a: Answers; name: string; signingOut: boolean
   drift: { title: string; line: string; kg: number } | null
   onBack: () => void; onRow: (id: RowId) => void; onTile: (t: Tile) => void; onDrift: (kg: number) => void
   onFeedback: () => void; onSignOut: () => void
+  onStartOver: () => void; onDelete: () => void
 }) {
   const p = planNumbers(a)
   const tiles: { t: Tile; img: string; value: number; show: (n: number) => string; unit: string; label: string }[] = [
@@ -147,6 +150,13 @@ export function YouView({ a, name, drift, signingOut, onBack, onRow, onTile, onD
           <NavRow icon={<Line raw={iSignOut} />} label={signingOut ? 'Signing out…' : 'Sign out'} disabled={signingOut} onClick={onSignOut} />
         </Card>
       </div>
+      <section>
+        <h2 className="you__group">Account</h2>
+        <Card>
+          <NavRow icon={<Line raw={iStartOver} />} label="Start over" onClick={onStartOver} />
+          <NavRow icon={<Line raw={iBin} />} label="Delete account" onClick={onDelete} />
+        </Card>
+      </section>
       <p className="you__version">digin {VERSION}</p>
     </div>
   )

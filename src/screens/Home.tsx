@@ -3,9 +3,11 @@
   Every tap is saved on the phone straight away, so nothing waits for signal,
   then sent to the account so it follows the person to every device.
 */
+import { catchUpReset, CACHE, deleteAccount, deletedUser, exportData, forgetPerson, LIFTS_ASKED, MARK, NAME, resetNewer, shareOrDownload, startOver, UNSENT } from '../lib/account'
+import { syncJournal } from '../lib/journalSync'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { clearAnswers, defaultAnswers, loadAnswers, type Answers } from '../onboarding/answers'
+import { defaultAnswers, loadAnswers, type Answers } from '../onboarding/answers'
 import { Art, Check, Coin, Flag, WaterDrop, type ArtName } from '../today/Art'
 import { TodayView } from '../today/TodayView'
 import { Tour, type TourStep } from '../today/Tour'
@@ -23,7 +25,7 @@ import { Sheet, SheetHead } from '../today/Sheet'
 import { MainButton, QuietLink } from '../today/kit'
 import { MealSheet, type MealActions } from '../today/MealSheet'
 import { askItemKcal, cap, linkStruck, mealTotal, plannedRows, readMeal, SLOW_MS, withKept } from '../today/meal'
-import { forgetDrafts, getDraft, handOver, onLearn, putDraft, resumeReads } from '../today/drafts'
+import { getDraft, handOver, onLearn, putDraft, resumeReads } from '../today/drafts'
 import { lessonOf, remember, used } from '../today/foods'
 import { patchPending } from '../today/useFoodQueue'
 import { catOf } from '../today/food'
@@ -34,17 +36,17 @@ import { InstallCard } from '../today/InstallCard'
 import { forgetVoice, READER_VERSION, type FoodRead } from '../lib/readFood'
 import { entryOf, MEAL_COLOR, shortName, withPlanEntry } from '../today/plan'
 import {
-  addDays, dayLog, forgetJournal, loadJournal, minutesNow, saveJournal, todayKey, withDay,
+  addDays, dayLog, freshJournal, loadJournal, peekJournal, minutesNow, saveJournal, todayKey, withDay,
   type DayLog, type Journal, type MealLog,
 } from '../today/log'
 import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
 import { firstWeight, fmtKg, lastBefore, latestWeight, trendOf, weighCard, withWeight } from '../today/weight'
-import { addedText, addWater, fixSizes, forgetLast, forgetWaterLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
+import { addedText, addWater, fixSizes, forgetLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
 import { ICON, NAV } from '../today/palette'
 import { YouView } from '../today/YouView'
 import { sameFinishAnswer, withFinish } from '../onboarding/finish'
-import { ConfirmSheet, PaceSheet, RemakeLayer, FinishSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
+import { ConfirmSheet, PaceSheet, RemakeLayer, FinishSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet, StartOverSheet, DeleteSheet } from '../today/youSheets'
 import {
   applyAnswers, drift as driftOf, markOf, paceAnswers, paceConfirmRows, planMoves, remakeNeeded, samePace, savedToast, saveBeforeSignOut, unsavedCount,
   type RowId, type SyncMark, type Tile,
@@ -73,14 +75,13 @@ type SheetState =
   | { kind: 'you-why'; tile: Tile }
   | { kind: 'feedback' }
   | { kind: 'signout'; n: number }
+  | { kind: 'start-over' }
+  | { kind: 'delete' }
 
 interface ToastMsg { text: string; icon?: ArtName; color?: string; water?: number }
 interface Toast extends ToastMsg { undo?: () => void; id: number }
 
-const CACHE = (who: string) => `digin.setup.cache.${who || 'me'}`
 const TOUR = 'digin.tour.v1'
-/** The day the lifts were last asked for after a workout: once a day at most, on this phone */
-const LIFTS_ASKED = 'digin.tape.liftsAsked'
 
 function readCache(who: string): Answers | null {
   try { const raw = localStorage.getItem(CACHE(who)); return raw ? { ...defaultAnswers, ...JSON.parse(raw) } : null } catch { return null }
@@ -90,7 +91,6 @@ function writeCache(who: string, a: Answers) {
 }
 /* A change to his setup answers made on Today (water's usual size): kept on the phone at once, then sent to the
    account the way setup saves it. Until the account has it, the phone's copy wins and it's sent again. */
-const UNSENT = (who: string) => `digin.setup.unsent.${who || 'me'}`
 const isUnsent = (who: string) => { try { return localStorage.getItem(UNSENT(who)) === '1' } catch { return false } }
 /** Each send is numbered: only the newest one clears "not sent", so an older one finishing late can't hide a newer change */
 let setupSends = 0
@@ -107,27 +107,59 @@ function sendSetup(who: string, a: Answers): Promise<boolean> {
     })
     .catch(() => false)   // sent again when the phone is back online
 }
-/* His name from the Google account, kept on the phone so the You button never waits for the network */
-const NAME = (who: string) => `digin.name.${who || 'me'}`
-/* What the account had at the last sync it confirmed: the sign-out check counts what came after */
-const MARK = (who: string) => `digin.journal.synced.${who || 'me'}`
+/* His name from the Google account (NAME), kept on the phone so the You button never waits for the network.
+   MARK: what the account had at the last sync it confirmed; the sign-out check counts what came after. */
 function readMark(who: string): SyncMark | null {
   try { const raw = localStorage.getItem(MARK(who)); return raw ? JSON.parse(raw) as SyncMark : null } catch { return null }
 }
-/** Signing out: everything that is this person's leaves the phone. The account keeps it all.
-    Kept: this phone's device id (water counts by device), the tour, the install card and the splash, which aren't his. */
-function forgetPerson(who: string) {
-  forgetJournal(who)
-  forgetDrafts(who)
-  forgetWaterLast()
-  void forgetVoice()
-  clearAnswers()
-  try { for (const k of [CACHE(who), UNSENT(who), NAME(who), MARK(who)]) localStorage.removeItem(k) } catch { /* ignore */ }
-}
 const hasSetup = (a: Answers) => !!(a.goal || a.planSource || a.myNumbersSet)
 
-export default function Home({ who, preset, onSetUp, onSignOut }: { who: string; preset?: Answers; onSetUp: () => void; onSignOut: () => void }) {
+export default function Home({ who, preset, onSetUp, onStartedOver, onSignOut }: {
+  who: string; preset?: Answers; onSetUp: () => void
+  /** He started over on this phone: setup from the first question */
+  onStartedOver: () => void
+  /** Out to Welcome, with a one-time line when the account was deleted */
+  onSignOut: (notice?: string) => void
+}) {
   const [a, setA] = useState<Answers | null | undefined>(preset ?? undefined)
+  /** He started over on another device: the setup screen says so */
+  const [elsewhere, setElsewhere] = useState(false)
+  /** A new log after catching up with a start over: Today opens fresh on it */
+  const [epoch, setEpoch] = useState(0)
+
+  /**
+   * Reads the account before anything is sent. The account gone (deleted on another device): out, and this phone
+   * forgets him. Started over on another device since this phone's log began: this phone clears itself and starts a
+   * fresh log in that era. Otherwise hands back the account's metadata; {} when it couldn't be read (offline).
+   */
+  const checkAccount = useCallback(async (): Promise<{ meta?: Record<string, unknown> } | null> => {
+    if (!supabase) return {}
+    const { data, error } = await supabase.auth.getUser()
+    if (error) {
+      if (!deletedUser(error)) return {}
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => null)
+      forgetPerson(who, forgetVoice)
+      onSignOut('This account was deleted.')
+      return null
+    }
+    const meta = (data.user?.user_metadata ?? {}) as Record<string, unknown>
+    const local = peekJournal(who)
+    // A phone with no log yet (signing in here for the first time) starts in the account's era: nothing to clear
+    if (!local) {
+      if (typeof meta.resetAt === 'number') saveJournal(who, freshJournal(new Date(), meta.resetAt))
+      return { meta }
+    }
+    if (resetNewer(meta.resetAt, local.era)) {
+      catchUpReset(who, meta.resetAt, forgetVoice)
+      setEpoch(n => n + 1)
+      // A plan made since on the other device is his plan now; with none yet, setup, saying why
+      const s = meta.setup as Partial<Answers> | null | undefined
+      if (s) { const merged = { ...defaultAnswers, ...s }; setA(merged); writeCache(who, merged) }
+      else { setElsewhere(true); setA(null) }
+      return null
+    }
+    return { meta }
+  }, [who, onSignOut])
 
   useEffect(() => {
     if (preset) return
@@ -135,14 +167,25 @@ export default function Home({ who, preset, onSetUp, onSignOut }: { who: string;
     if (cached) setA(cached)
     const fallback = () => { if (!cached) { const local = loadAnswers().answers; setA(hasSetup(local) ? local : null) } }
     if (!supabase) { fallback(); return }
-    // A change made here that the account doesn't have yet: the phone's copy wins, and goes again
-    if (cached && isUnsent(who)) { sendSetup(who, cached); return }
-    supabase.auth.getUser().then(({ data }) => {
-      const s = data.user?.user_metadata?.setup as Partial<Answers> | undefined
+    // Offline, as before: a change the account doesn't have yet stays the phone's, and goes when it can
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (cached && isUnsent(who)) sendSetup(who, cached)
+      else fallback()
+      return
+    }
+    // Online: the account is read first, so a start over or a delete elsewhere is seen before an unsent plan is sent
+    let gone = false
+    void checkAccount().then(r => {
+      if (gone || !r) return
+      if (cached && isUnsent(who)) { sendSetup(who, cached); return }
+      const s = r.meta?.setup as Partial<Answers> | null | undefined
       if (s) { const merged = { ...defaultAnswers, ...s }; setA(merged); writeCache(who, merged) }
+      // The account has no plan: set up (a half-done setup draft on the phone isn't a plan)
+      else if (r.meta) setA(cached ?? null)
       else fallback()
     }).catch(fallback)
-  }, [who, preset])
+    return () => { gone = true }
+  }, [who, preset, checkAccount])
 
   if (a === undefined) return <main className="home home--loading" aria-busy="true" />
   if (a === null) {
@@ -151,7 +194,10 @@ export default function Home({ who, preset, onSetUp, onSignOut }: { who: string;
         <div className="question__top" />
         <h1 className="question__title">Let's set up your plan</h1>
         <p className="question__help">It takes a few minutes. Today fills in from it.</p>
-        <div className="question__footer"><button className="button" onClick={onSetUp}>Set up my plan</button></div>
+        <div className="question__footer">
+          {elsewhere && <p className="question__help">You started over on another device.</p>}
+          <button className="button" onClick={onSetUp}>Set up my plan</button>
+        </div>
       </main>
     )
   }
@@ -160,12 +206,18 @@ export default function Home({ who, preset, onSetUp, onSignOut }: { who: string;
     const logged = withPlanEntry(a, next, todayKey(new Date()))
     setA(logged); writeCache(who, logged); sendSetup(who, logged)
   }
-  return <HomeIn who={who} a={a} onAnswers={save} onSignOut={onSignOut} />
+  return <HomeIn key={epoch} who={who} a={a} onAnswers={save} onSignOut={onSignOut} onStartedOver={onStartedOver}
+    onCheck={() => checkAccount().then(r => !!r, () => true)} />
 }
 
 type Tab = 'today' | 'journey'
 
-function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onAnswers: (a: Answers) => void; onSignOut: () => void }) {
+function HomeIn({ who, a, onAnswers, onSignOut, onStartedOver, onCheck }: {
+  who: string; a: Answers; onAnswers: (a: Answers) => void; onSignOut: (notice?: string) => void
+  onStartedOver: () => void
+  /** Reads the account again: a start over or a delete on another device. False when this phone was cleared. */
+  onCheck: () => Promise<boolean>
+}) {
   const [clock, setClock] = useState(() => new Date())
   const [j, setJ] = useState<Journal>(() => loadJournal(who))
   const [tab, setTab] = useState<Tab>('today')
@@ -229,7 +281,14 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
   /* Saving: on the phone at once, then to the account (useJournalSync) */
   // After signing out nothing is written back to the phone, even by a sync that was already on its way
   const signedOut = useRef(false)
-  const adopt = useCallback((next: Journal) => { if (signedOut.current) return; saveJournal(who, next); jRef.current = next; setJ(next) }, [who])
+  const check = useRef(onCheck)
+  check.current = onCheck
+  const adopt = useCallback((next: Journal) => {
+    if (signedOut.current) return
+    // A log from a newer era: he started over on another device. Nothing is saved; the account says what to do.
+    if ((next.era ?? 0) > (jRef.current.era ?? 0)) { void check.current(); return }
+    saveJournal(who, next); jRef.current = next; setJ(next)
+  }, [who])
   const synced = useCallback((account: Journal) => {
     if (signedOut.current) return
     try { localStorage.setItem(MARK(who), JSON.stringify(markOf(account, deviceId()))) } catch { /* ignore */ }
@@ -243,11 +302,15 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
     if (a.planLog?.length && a.startKg !== undefined) return
     onAnswers({ ...a, planLog: a.planLog?.length ? a.planLog : [entryOf(a, '')], startKg: a.startKg ?? firstWeight(jRef.current) ?? a.weight })
   }, [a, onAnswers])
-  // Answers the account doesn't have yet go again when the phone is back online or the app comes back to the front
+  // Coming back to the front or online: the account is read first (deleted, or started over elsewhere), then answers
+  // the account doesn't have yet go again
   const aRef = useRef(a)
   aRef.current = a
   useEffect(() => {
-    const again = () => { if (document.visibilityState === 'visible' && isUnsent(who)) void sendSetup(who, aRef.current) }
+    const again = () => {
+      if (document.visibilityState !== 'visible') return
+      void check.current().then(fine => { if (fine && !signedOut.current && isUnsent(who)) void sendSetup(who, aRef.current) })
+    }
     window.addEventListener('online', again)
     document.addEventListener('visibilitychange', again)
     return () => { window.removeEventListener('online', again); document.removeEventListener('visibilitychange', again) }
@@ -574,8 +637,33 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
   async function signOutNow() {
     signedOut.current = true
     try { await supabase?.auth.signOut({ scope: 'local' }) } catch { /* the phone forgets the session either way */ }
-    forgetPerson(who)
+    forgetPerson(who, forgetVoice)
     onSignOut()
+  }
+  /** A copy of his plan and log, to keep */
+  const download = () => void shareOrDownload(exportData(a, jRef.current, who, __VERSION__))
+  /** Start over: the account first; nothing old is written back once it has begun */
+  const eraseAll = async (): Promise<string | null> => {
+    if (!supabase) return "Couldn't start over. Nothing was erased."
+    const sb = supabase
+    signedOut.current = true
+    const r = await startOver(who, { updateUser: data => sb.auth.updateUser({ data }), sync: syncJournal, forgetVoice })
+    if (!r.ok) { signedOut.current = false; return r.message }
+    onStartedOver()
+    return null
+  }
+  const deleteNow = async (): Promise<string | null> => {
+    if (!supabase) return "Couldn't delete your account. Nothing was deleted."
+    const sb = supabase
+    signedOut.current = true
+    const r = await deleteAccount(who, {
+      rpc: async () => sb.rpc('delete_my_account'),
+      signOut: () => sb.auth.signOut({ scope: 'local' }),
+      forgetVoice,
+    })
+    if (!r.ok) { signedOut.current = false; return r.message }
+    onSignOut('Your account is deleted.')
+    return null
   }
   /** Send everything now and wait for it (up to 5 seconds). Out when the account has it all; otherwise say what would be lost. */
   const [signingOut, setSigningOut] = useState(false)
@@ -732,6 +820,10 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
         return <FeedbackSheet onClose={close} onSend={sendFeedback} />
       case 'signout':
         return <SignOutSheet n={sheet.n} onClose={close} onSignOut={() => void signOutNow()} />
+      case 'start-over':
+        return <StartOverSheet onClose={close} onErase={eraseAll} onDownload={download} />
+      case 'delete':
+        return <DeleteSheet onClose={close} onDelete={deleteNow} onDownload={download} />
       case 'day':
         return <DaySheet ctx={ctx} dayKey={sheet.key} onClose={close}
           onWalk={() => setSheet({ kind: 'walk', key: sheet.key })}
@@ -773,7 +865,8 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
           <YouView a={a} name={me} drift={drift} signingOut={signingOut} onBack={() => setYou(false)}
             onRow={row => setSheet(row === 'pace' ? { kind: 'you-pace' } : { kind: 'you-edit', row })} onTile={tile => setSheet({ kind: 'you-why', tile })}
             onDrift={kg => setSheet({ kind: 'you-edit', row: 'weight', start: kg })}
-            onFeedback={() => setSheet({ kind: 'feedback' })} onSignOut={() => void signOut()} />
+            onFeedback={() => setSheet({ kind: 'feedback' })} onSignOut={() => void signOut()}
+            onStartOver={() => setSheet({ kind: 'start-over' })} onDelete={() => setSheet({ kind: 'delete' })} />
         </div>
       )}
       {you && remaking && (

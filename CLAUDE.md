@@ -83,6 +83,7 @@ Styles live in `src/styles/`, in cascade layers: reset → tokens → base → c
 | `--on-action` | Text and icons on an `--action` fill |
 | `--choice`, `--choice-surface`, `--choice-fill`, `--choice-lip`, `--on-choice` | A selected answer: its outline, row fill, filled tick, edge, and text on the fill |
 | `--error`, `--error-lip` | Error fills and their edge |
+| `--danger`, `--danger-lip`, `--on-danger` | Erasing or deleting for good: only the Start over and Delete account buttons. Not for error messages |
 | `--brand` | The logo's lime, nothing else |
 | `--icon-1` … `--icon-5`, `--icon` | Answer icons, one colour each, in that order |
 
@@ -94,7 +95,7 @@ Styles live in `src/styles/`, in cascade layers: reset → tokens → base → c
 2. **Reuse what exists before making something new:** `BackButton` (`components/BackButton.tsx`), `.button` and its variants (`button.css`), fields (`field.css`), the `question` screen layout (`question.css`: `question__top`, `question__title`, `question__help`, `question__footer`).
 3. **Text levels:** headings and emphasis use `--text`; body text uses `--text-muted`; the faintest small print uses `--hint`.
 4. **If a needed style doesn't exist, propose a new token to the owner** (name, value for dark and light, and what it's for) instead of inventing a value or borrowing a token meant for something else.
-5. **Sheets are built only from the pieces in `src/today/kit.tsx`** (and its behaviour in `kitHooks.tsx`): `SheetHeader`, `FoodRow`, `RemovedRow`, `AddRow`, `RowList`, `NavRow`, `TypingBar`, `Chips`, `MainButton`, `SecondButton`, `QuietLink`, `NeedsLine`, `QuietLine`, `NumberStep`. Three button levels: one filled `MainButton` per sheet; at most one soft-filled `SecondButton` (`--second-fill`, no border), for the other real answer; `QuietLink` only for ways out (Change it, Cancel, Not now). Choices like Walk's times are outlined `Chips`. No sheet gets its own copy of a piece; if one is missing, add it to the kit.
+5. **Sheets are built only from the pieces in `src/today/kit.tsx`** (and its behaviour in `kitHooks.tsx`): `SheetHeader`, `FoodRow`, `RemovedRow`, `AddRow`, `RowList`, `NavRow`, `TypingBar`, `Chips`, `MainButton`, `SecondButton`, `QuietLink`, `NeedsLine`, `QuietLine`, `NumberStep`, `HoldButton`, `QuietList`, `InfoTiles`, `IconLine`. Three button levels: one filled `MainButton` per sheet; at most one soft-filled `SecondButton` (`--second-fill`, no border), for the other real answer; `QuietLink` only for ways out (Change it, Cancel, Not now). One exception: on a sheet with a danger button (`MainButton danger`, `HoldButton`), the way out is a filled `SecondButton` (Cancel, Keep my account). Choices like Walk's times are outlined `Chips`. No sheet gets its own copy of a piece; if one is missing, add it to the kit.
 6. **Icon colours live only in `src/today/palette.ts`.** Illustrations and icons (`Art` and its callers) take their hex from there, because `Art` shades each icon from its one colour and a CSS token can't be shaded that way. Every other colour on screen is a semantic token.
 
 ### Hard-coded colours to clean up

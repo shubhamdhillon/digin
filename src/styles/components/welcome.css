@@ -57,6 +57,8 @@
   .welcome__footer { width: 100%; padding-top: 12px; }
   .welcome__footer .button { --button-height: 54px; font-size: var(--size-16); }
   .welcome__second { margin-top: 12px; }
+  /* Once, after a delete: "Your account is deleted." */
+  .welcome__notice { margin: var(--space-3) 0 0; text-align: center; color: var(--text); font-size: var(--size-15); font-weight: var(--weight-bold); }
   .welcome__legal { margin-top: 10px; text-align: center; color: var(--text-muted); font-size: var(--size-12); font-weight: var(--weight-bold); }
   .welcome__legal a { display: inline-block; padding: 6px 4px; color: inherit; }
 
