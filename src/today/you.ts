@@ -173,7 +173,7 @@ export function rowValue(a: Answers, id: RowId): { text: string; hint?: boolean 
     case 'target': return a.target === undefined ? { text: 'Not set', hint: true } : { text: `${kgText(a.target)} kg` }
     // His own date to the day; one the app picked, as it was promised ("Mid March")
     case 'date': return a.byDate
-      ? { text: a.dateMode === 'pick' ? capFirst(whenText(a.byDate, todayKey(), false)) : dayText(a.byDate) }
+      ? { text: a.dateMode === 'pick' && a.goal === 'lose' ? capFirst(whenText(a.byDate, todayKey(), false)) : dayText(a.byDate) }
       : { text: 'Not set', hint: true }
     case 'weight': return { text: `${kgText(a.weight)} kg` }
     case 'height': return { text: a.heightUnit === 'ft' ? feet(a.height) : `${a.height} cm` }

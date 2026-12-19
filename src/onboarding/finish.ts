@@ -32,10 +32,11 @@ export function dateModeOf(a: Answers): 'fixed' | 'pick' | undefined {
   return a.dateMode ?? (a.byDate ? 'fixed' : undefined)
 }
 
-/** The finish as it's worded now: his own date to the day ("14 March"), one the app picked by part of the month ("mid March") */
+/** The finish as it's worded now: to the day ("14 March") when it's a real date, his own or the 12 weeks the app sets
+    for building muscle; by part of the month ("mid March") when it's a forecast (losing fat, the app picking) */
 export function finishText(a: Answers, today: string): string | null {
   if (!a.byDate) return null
-  return whenText(a.byDate, today, dateModeOf(a) !== 'pick')
+  return whenText(a.byDate, today, dateModeOf(a) !== 'pick' || a.goal !== 'lose')
 }
 
 /** The You page's date question opens with what's saved (an older account with only a date: "Yes, I have a date") */
@@ -140,9 +141,14 @@ export function finishOf(a: Answers, today: string, pace?: Pace): Finish | null 
   if (!a.goal || a.goal === 'steady' || a.goal === 'better') return null
   const fixed = dateModeOf(a) === 'fixed' && !!a.byDate
   const weeks = fixed ? Math.max(0, daysBetween(today, a.byDate!)) / 7 : PICK_WEEKS
-  const byWhen = fixed ? `By ${whenText(a.byDate!, today, true)}` : `In ${PICK_WEEKS} weeks`
   const twelve = addDays(today, PICK_WEEKS * 7)
+  // A real date, to the day: his own, or exactly 12 weeks from today when the app picks for building muscle
+  const byWhen = `By ${whenText(fixed ? a.byDate! : twelve, today, true)}`
   const rate = weeklyRate(a, planCaloriesOf(a, pace))
+  // One rule for every goal: the pace he picked on a plan the app makes, with the app picking the date; otherwise the plan's own
+  const why = a.planSource === 'make' && !fixed
+    ? `At ${PACE_WORDS[pace ?? pickedPace(a)]}, about ${perWeek(rate)} kg a week`
+    : `At your plan's pace, about ${perWeek(rate)} kg a week`
   const holds = (line: string): Finish => ({ lead: line, big: `${kgText(a.weight)} kg`, sub: '', why: '', date: fixed ? null : twelve, target: null })
   const stays = () => holds(fixed ? `${byWhen}, you'll stay at about` : 'This plan keeps you at about')
 
@@ -154,15 +160,13 @@ export function finishOf(a: Answers, today: string, pace?: Pace): Finish | null 
       lead: `${byWhen}, you can ${a.goal === 'muscle' ? 'gain' : 'lose'}`,
       big: rangeText(kg, 'kg'),
       sub: a.goal === 'recomp' ? waistLine(a, kg) : '',
-      why: `About ${perWeek(rate)} kg a week`,
+      why,
       date: fixed ? null : twelve, target: null,
     }
   }
 
   // Losing fat. Never below a healthy weight for his height (BMI 18.5).
   const room = a.weight - lowestHealthy(a.height)
-  const made = a.planSource === 'make'
-  const why = made && !fixed ? `At ${PACE_WORDS[pace ?? pickedPace(a)]}, about ${perWeek(rate)} kg a week` : `At your plan's pace, about ${perWeek(rate)} kg a week`
 
   if (fixed) {
     if (rate <= 0) return stays()

@@ -100,7 +100,9 @@ describe('lose fat and build muscle, build muscle', () => {
   test('lose fat and build muscle: the rate for 12 weeks, with the waist', () => {
     const a = making({ goal: 'recomp', pace: 'steady' })
     const f = finishOf(a, TODAY)!
-    expect(f.lead).toBe('In 12 weeks, you can lose')
+    // Exactly 12 weeks from today, to the day: 19 December + 84 days
+    expect(f.lead).toBe('By 13 March, you can lose')
+    expect(f.why).toBe(`At a steady pace, about ${(Math.round(rateOf(a) * 10) / 10).toFixed(1)} kg a week`)
     expect(f.big).toBe(rangeText(12 * rateOf(a), 'kg'))
     expect(f.sub).toMatch(/off your waist$/)
   })
@@ -111,7 +113,7 @@ describe('lose fat and build muscle, build muscle', () => {
 
   test('build muscle: gained, and no waist line', () => {
     const a = making({ goal: 'muscle', pace: 'steady' })
-    expect(lines(a)).toEqual(['In 12 weeks, you can gain', rangeText(12 * rateOf(a), 'kg'), ''])
+    expect(lines(a)).toEqual(['By 13 March, you can gain', rangeText(12 * rateOf(a), 'kg'), ''])
   })
 
   test('an uploaded plan under his burn for building muscle: he stays at about his weight', () => {
@@ -158,7 +160,7 @@ describe('the pace changes the real plan', () => {
       const rate = rateOf(a)
       expect(rate).toBeCloseTo((Math.abs(cal - burn) * 7) / 7700, 6)
       expect(rate).toBeLessThan(0.5)
-      expect(finishOf(a, TODAY)!.why).toBe(`About ${(Math.round(rate * 10) / 10).toFixed(1)} kg a week`)
+      expect(finishOf(a, TODAY)!.why).toBe(`At a steady pace, about ${(Math.round(rate * 10) / 10).toFixed(1)} kg a week`)
     }
   })
 
@@ -279,10 +281,24 @@ describe('the why line', () => {
     expect(finishOf(making({ dateMode: 'fixed', byDate: DATE, pace: 'hard' }), TODAY)!.why).toMatch(/^At your plan's pace, about \d\.\d kg a week$/)
   })
 
-  test('lose fat and build muscle, build muscle: the one rate the calories set', () => {
+  test('lose fat and build muscle, build muscle: the same rule as losing fat', () => {
     for (const goal of ['recomp', 'muscle'] as const) {
       const a = making({ goal, pace: 'easy' })
-      expect(finishOf(a, TODAY)!.why).toBe(`About ${kgWeek(rateOf(a))} kg a week`)
+      expect(finishOf(a, TODAY)!.why).toBe(`At an easy pace, about ${kgWeek(rateOf(a))} kg a week`)
+      // By a fixed date, or on an uploaded plan: the plan's own pace
+      const own = making({ goal, pace: 'easy', dateMode: 'fixed', byDate: DATE })
+      expect(finishOf(own, TODAY)!.why).toBe(`At your plan's pace, about ${kgWeek(rateOf(own))} kg a week`)
+      const up = pick({ goal, myCalories: goal === 'muscle' ? 3200 : 2000 })
+      expect(finishOf(up, TODAY)!.why).toBe(`At your plan's pace, about ${kgWeek(rateOf(up))} kg a week`)
+    }
+  })
+
+  test('no plain "About … kg a week" line is left', () => {
+    for (const goal of ['lose', 'recomp', 'muscle'] as const) {
+      for (const a of [making({ goal }), making({ goal, dateMode: 'fixed', byDate: DATE }), pick({ goal, myCalories: 3200 }), pick({ goal })]) {
+        const why = finishOf(a, TODAY)!.why
+        if (why) expect(why).toMatch(/^At (an easy|a steady|a hard|your plan's) pace, about \d\.\d kg a week$/)
+      }
     }
   })
 
@@ -320,6 +336,8 @@ describe("the You page's finish question", () => {
     const picked = withFinish(pick(), TODAY)
     expect(keepText(picked, TODAY)).toBe(`Keep ${whenText(picked.byDate!, TODAY, false)}`)
     expect(keepText(picked, TODAY)).toMatch(/^Keep (early|mid|late) /)
+    // Building muscle with the app picking: a real date, 12 weeks out, to the day
+    expect(keepText(withFinish(making({ goal: 'muscle' }), TODAY), TODAY)).toBe('Keep 13 March')
     // Working out the new finish to show it saves nothing: what he has stays as it was
     const before = JSON.stringify(picked)
     finishOf(withFinish({ ...picked, dateMode: 'fixed', byDate: DATE }, TODAY), TODAY)
