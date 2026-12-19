@@ -10,8 +10,8 @@ import { I } from '../components/icons'
 import {
   loadAnswers, saveAnswers, type Answers, type Diet, type Experience, type Goal, type Health, type Sex, type Steps, type Workday,
 } from '../onboarding/answers'
-import { checkPlan, headline, withPlanTraining } from '../onboarding/planCheck'
-import { bmr, maintenance } from '../onboarding/plan'
+import { checkPlan, headline } from '../onboarding/planCheck'
+import { bmr, burnOf } from '../onboarding/plan'
 import PlanCheck from '../components/PlanCheck'
 
 /* Setup questions for a journey. One question per screen, answers kept on the phone,
@@ -50,8 +50,7 @@ const goals: Option<Goal>[] = [
   { value: 'steady', label: 'Stay fit', icon: <I name="heartbeat" /> },
 ]
 /** What they burn on a usual day, with the training their plan sets. Shown once, on its own screen. */
-const burnWithPlan = (a: Answers) =>
-  Math.round(maintenance(withPlanTraining(a, a.planDetail ?? { meals: [], rules: [], workout: [] })) / 10) * 10
+const burnWithPlan = (a: Answers) => Math.round(burnOf(a) / 10) * 10
 
 /* The flame for the burn screen. Drawn in layers of shade so each layer can move by itself. */
 function FlameArt() {

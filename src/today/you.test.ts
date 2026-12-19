@@ -26,11 +26,11 @@ const rowOf = (a: Answers, patch: Partial<Answers>, label: string) =>
   confirmRows(a, applyAnswers(a, patch)).find(x => x.label === label)?.value
 
 describe('saving an answer: confirm only when a plan number moves', () => {
-  test('a new weight on a made plan moves calories and water: the confirm sheet lists them, old → new', () => {
+  test('a new weight on a made plan moves burn, calories and water: the confirm sheet lists them, old → new', () => {
     const a = madePlan()
     const b = applyAnswers(a, { weight: 92 })
     expect(b.myCalories).toBe(makeTargets(b).calories)
-    expect(moves(a, { weight: 92 }).map(m => m.key)).toEqual(['calories', 'waterMl'])
+    expect(moves(a, { weight: 92 }).map(m => m.key)).toEqual(['burn', 'calories', 'waterMl'])
     expect(rowOf(a, { weight: 92 }, 'Daily calories')).toBe(`${planNumbers(a).calories.toLocaleString('en-IN')} → ${planNumbers(b).calories.toLocaleString('en-IN')}`)
     expect(rowOf(a, { weight: 92 }, 'Water')).toBe('3 L → 3.25 L')
     expect(rowOf(a, { weight: 92 }, 'Workouts')).toBeUndefined()
@@ -51,10 +51,12 @@ describe('saving an answer: confirm only when a plan number moves', () => {
     expect(savedToast(a, applyAnswers(a, { gymTime: 18 * 60 }))).toBe('Saved. Your plan stays the same.')
   })
 
-  test('an uploaded plan sets its own numbers: no confirm, and the toast says so', () => {
+  test('an uploaded plan sets its own numbers: only what he burns can move, and with nothing moving the toast says so', () => {
     const a = uploadedPlan()
-    expect(moves(a, { weight: 92, workday: 'feet' })).toEqual([])
-    expect(savedToast(a, applyAnswers(a, { weight: 92 }))).toBe('Saved. Your uploaded plan sets these numbers.')
+    expect(moves(a, { weight: 92, workday: 'feet' }).map(m => m.key)).toEqual(['burn'])
+    expect(moves(a, { gymTime: 18 * 60 })).toEqual([])
+    expect(savedToast(a, applyAnswers(a, { gymTime: 18 * 60 }))).toBe('Saved. Your uploaded plan sets these numbers.')
+    expect(savedToast(a, applyAnswers(a, { weight: 92 }))).toMatch(/^Plan updated\. You burn about [\d,]+ calories a day\.$/)
   })
 
   test('after a move, the toast names the main number', () => {

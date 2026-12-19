@@ -2,7 +2,7 @@
   The You page: his plan's numbers, his setup answers as rows, and what a change to one of them does.
   Everything here is worked out from the answers alone, so it can be tested without a screen.
 */
-import { buildPlan, fmtLitres, maintenance } from '../onboarding/plan'
+import { buildPlan, burnOf, fmtLitres } from '../onboarding/plan'
 import { lowestHealthy, type Answers, type Goal, type Steps, type Workday } from '../onboarding/answers'
 import { madeAnswers, makeTargets } from '../lib/makePlan'
 import { fmtTime, workoutWeek, WEEKDAYS, DAY_NAME, type Weekday } from './plan'
@@ -20,11 +20,14 @@ export const dayText = (key: string) => new Date(`${key}T00:00`).toLocaleDateStr
 
 /* ---------- The plan's numbers ---------- */
 
-export interface PlanNumbers { calories: number; protein: number; waterMl: number; workouts: number }
+export interface PlanNumbers { burn: number; calories: number; protein: number; waterMl: number; workouts: number }
 
 export function planNumbers(a: Answers): PlanNumbers {
   const p = buildPlan(a)
-  return { calories: Math.round(p.calories), protein: p.protein, waterMl: p.waterMl, workouts: Object.keys(workoutWeek(a)).length }
+  return {
+    burn: Math.round(burnOf(a) / 10) * 10,   // the number setup shows and the day maths uses
+    calories: Math.round(p.calories), protein: p.protein, waterMl: p.waterMl, workouts: Object.keys(workoutWeek(a)).length,
+  }
 }
 
 const made = (a: Answers) => a.planSource === 'make'
@@ -55,21 +58,22 @@ export function kgLeft(goal: Goal | undefined, target: number | undefined, nowKg
 
 /* ---------- What a save moves ---------- */
 
-export type PlanKey = 'calories' | 'protein' | 'workouts' | 'waterMl'
+export type PlanKey = 'burn' | 'calories' | 'protein' | 'workouts' | 'waterMl'
 export interface Move { key: PlanKey; label: string; from: string; to: string }
 export interface Effect { label: string; value: string }
 
 const SHOW: Record<PlanKey, { label: string; text: (n: number) => string }> = {
+  burn: { label: 'What you burn', text: n => `${fmt(n)} cal` },
   calories: { label: 'Daily calories', text: n => fmt(n) },
   protein: { label: 'Protein', text: n => `${n} g` },
   workouts: { label: 'Workouts', text: n => `${n} a week` },
   waterMl: { label: 'Water', text: n => `${fmtLitres(n)} L` },
 }
 
-/** The plan numbers a change moves, old → new, in the order the plan shows them */
+/** The numbers a change moves, old → new: what he burns first (the others follow from it), then the plan's */
 export function planMoves(a: Answers, b: Answers): Move[] {
   const p0 = planNumbers(a), p1 = planNumbers(b)
-  return (['calories', 'protein', 'workouts', 'waterMl'] as PlanKey[])
+  return (['burn', 'calories', 'protein', 'workouts', 'waterMl'] as PlanKey[])
     .filter(k => p0[k] !== p1[k])
     .map(k => ({ key: k, label: SHOW[k].label, from: SHOW[k].text(p0[k]), to: SHOW[k].text(p1[k]) }))
 }
@@ -89,12 +93,14 @@ export function confirmLine(b: Answers, id: RowId): string {
   return `Your ${name} ${/s$/.test(label) ? 'change' : 'changes'} to ${rowValue(b, id).text}. This is what moves from today.`
 }
 
-/** The toast after a save: the main number that moved, or that the plan stays */
+/** The toast after a save: the main number that moved (a plan number before what he burns), or that the plan stays */
 export function savedToast(a: Answers, b: Answers): string {
-  const m = planMoves(a, b)[0]
+  const moved = planMoves(a, b)
+  const m = moved.find(x => x.key !== 'burn') ?? moved[0]
   if (!m) return uploaded(a) ? 'Saved. Your uploaded plan sets these numbers.' : 'Saved. Your plan stays the same.'
   const n = planNumbers(b)
   const main: Record<PlanKey, string> = {
+    burn: `You burn about ${fmt(n.burn)} calories a day.`,
     calories: `${fmt(n.calories)} calories a day.`,
     protein: `${n.protein} g protein a day.`,
     workouts: `${n.workouts} ${n.workouts === 1 ? 'workout' : 'workouts'} a week.`,
@@ -221,7 +227,7 @@ export function tileWhy(a: Answers, tile: Tile): { title: string; line: string; 
 
 function calorieReason(a: Answers): string {
   const at = madeAnswers(a)
-  const keep = maintenance(at)
+  const keep = burnOf(at)
   const cut = round(keep - a.myCalories, 50)
   if ((a.goal === 'lose' || a.goal === 'recomp') && cut > 0) {
     return a.goal === 'lose'

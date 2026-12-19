@@ -30,14 +30,14 @@ import { useJournalSync } from '../today/useJournalSync'
 import { deviceId, newId, stampJournal } from '../today/merge'
 import { InstallCard } from '../today/InstallCard'
 import { forgetVoice, READER_VERSION, type FoodRead } from '../lib/readFood'
-import { MEAL_COLOR, shortName } from '../today/plan'
+import { entryOf, MEAL_COLOR, shortName, withPlanEntry } from '../today/plan'
 import {
   addDays, dayLog, forgetJournal, loadJournal, minutesNow, saveJournal, todayKey, withDay,
   type DayLog, type Journal, type MealLog,
 } from '../today/log'
 import { evalDay, makeCtx, owedWorkout, planFor } from '../today/score'
 import { navigate, useSwipeNav } from '../lib/swipeNav'
-import { fmtKg, lastBefore, latestWeight, trendOf, weighCard, withWeight } from '../today/weight'
+import { firstWeight, fmtKg, lastBefore, latestWeight, trendOf, weighCard, withWeight } from '../today/weight'
 import { addedText, addWater, fixSizes, forgetLast, forgetWaterLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
 import { ICON, NAV } from '../today/palette'
 import { YouView } from '../today/YouView'
@@ -60,7 +60,7 @@ type SheetState =
   | { kind: 'plus' }
   | { kind: 'night'; key: string; mealId?: string }
   | { kind: 'you-edit'; row: RowId; start?: number; keep?: Partial<Answers> }
-  | { kind: 'you-confirm'; row: RowId; patch: Partial<Answers> }
+  | { kind: 'you-confirm'; row: RowId; patch: Partial<Answers>; start?: number }
   | { kind: 'you-why'; tile: Tile }
   | { kind: 'feedback' }
   | { kind: 'signout'; n: number }
@@ -144,7 +144,12 @@ export default function Home({ who, preset, onSetUp, onSignOut }: { who: string;
       </main>
     )
   }
-  return <HomeIn who={who} a={a} onAnswers={next => { setA(next); writeCache(who, next); sendSetup(who, next) }} onSignOut={onSignOut} />
+  // Every saved change brings the plan log up to date, so a change that moves a number counts from today, never backwards
+  const save = (next: Answers) => {
+    const logged = withPlanEntry(a, next, todayKey(new Date()))
+    setA(logged); writeCache(who, logged); sendSetup(who, logged)
+  }
+  return <HomeIn who={who} a={a} onAnswers={save} onSignOut={onSignOut} />
 }
 
 type Tab = 'today' | 'journey'
@@ -216,6 +221,14 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
     try { localStorage.setItem(MARK(who), JSON.stringify(markOf(account, deviceId()))) } catch { /* ignore */ }
   }, [who])
   const { kick, flush } = useJournalSync(jRef, adopt, synced)
+  // Once per account: the journey's start weight (the first weigh-in, or the setup weight) and the plan log's first entry.
+  // That entry uses the corrected burn (burnOf, with the plan's training). The day maths used to leave training out of
+  // burn, which was a bug, so days already past are judged once more with the right numbers. From then on a change
+  // only counts from the day it's made.
+  useEffect(() => {
+    if (a.planLog?.length && a.startKg !== undefined) return
+    onAnswers({ ...a, planLog: a.planLog?.length ? a.planLog : [entryOf(a, '')], startKg: a.startKg ?? firstWeight(jRef.current) ?? a.weight })
+  }, [a, onAnswers])
   // Answers the account doesn't have yet go again when the phone is back online or the app comes back to the front
   const aRef = useRef(a)
   aRef.current = a
@@ -541,14 +554,19 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
     if (n > 0) { setSigningOut(false); setSheet({ kind: 'signout', n }) }
     else void signOutNow()
   }
-  /** Saving an answer: straight away when no plan number moves; otherwise the confirm sheet first */
-  const saveAnswer = (row: RowId, patch: Partial<Answers>) => {
+  /** Saving an answer: straight away when no plan number moves; otherwise the confirm sheet first.
+      start: the drift card's number, which is the weigh-in trend itself and never becomes a weigh-in. */
+  const saveAnswer = (row: RowId, patch: Partial<Answers>, start?: number) => {
     const next = applyAnswers(a, patch)
-    if (planMoves(a, next).length) setSheet({ kind: 'you-confirm', row, patch })
-    else finishSave(next)
+    if (planMoves(a, next).length) setSheet({ kind: 'you-confirm', row, patch, start })
+    else finishSave(next, start)
   }
-  const finishSave = (next: Answers) => {
+  const finishSave = (next: Answers, start?: number) => {
     const text = savedToast(a, next)
+    // With weigh-ins, a new weight is also today's weigh-in (replacing one already logged today), so Now follows it
+    if (next.weight !== a.weight && start === undefined && Object.keys(jRef.current.weights ?? {}).length) {
+      commit(withWeight(jRef.current, today, next.weight))
+    }
     onAnswers(next)
     close()
     setToast({ id: Date.now(), text })
@@ -633,11 +651,11 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
       }
       case 'you-edit':
         return <EditSheet key={sheet.row} a={a} id={sheet.row} start={sheet.start} keep={sheet.keep} nowKg={nowKg} onClose={close}
-          onSave={patch => saveAnswer(sheet.row, patch)} />
+          onSave={patch => saveAnswer(sheet.row, patch, sheet.start)} />
       case 'you-confirm': {
-        const { row, patch } = sheet
+        const { row, patch, start } = sheet
         return <ConfirmSheet a={a} next={applyAnswers(a, patch)} id={row} onClose={close}
-          onUpdate={() => finishSave(applyAnswers(a, patch))} onCancel={() => setSheet({ kind: 'you-edit', row, keep: patch })} />
+          onUpdate={() => finishSave(applyAnswers(a, patch), start)} onCancel={() => setSheet({ kind: 'you-edit', row, keep: patch, start })} />
       }
       case 'you-why':
         return <WhySheet a={a} tile={sheet.tile} onClose={close} onRow={row => setSheet({ kind: 'you-edit', row })} />

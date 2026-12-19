@@ -21,6 +21,17 @@ export type Experience = 'new' | 'back' | 'regular'
 export type Pace = 'easy' | 'steady' | 'hard'
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
 
+/** The day maths' numbers from one date on. Saved with the answers, so a change counts from that day, never backwards. */
+export interface PlanEntry {
+  from: string          // yyyy-mm-dd it took effect; '' for the first entry, which covers every day before the next
+  burn: number          // what he burns on a usual day (burnOf), rounded to 10
+  target: number        // calories a day
+  unit: number          // calories in one day of progress
+  workoutKcal: number   // one session
+  walkPerMin: number    // a minute of brisk walking
+  days: Weekday[]       // the workout weekdays
+}
+
 export interface Answers {
   path?: Path
   goal?: Goal
@@ -64,6 +75,8 @@ export interface Answers {
   planDetail?: PlanDetail   // meals, rules and workout week as written on the plan
   pace?: Pace               // how hard they want to go. Changeable any time.
   weighIn?: Weekday
+  startKg?: number          // the weight at the start of the journey: saved once, never moved by a later change
+  planLog?: PlanEntry[]     // the day maths' numbers by date, oldest first
 }
 
 export const defaultAnswers: Answers = {

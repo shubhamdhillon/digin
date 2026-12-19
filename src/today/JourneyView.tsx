@@ -7,7 +7,7 @@ import { ICON } from './palette'
 import { QuietLink } from './kit'
 import { YouButton } from './YouView'
 import { kgLeft } from './you'
-import { fmtKg, latestWeight } from './weight'
+import { fmtKg, startAndNow } from './weight'
 
 export function JourneyView({ ctx, me, onYou, onWeek, onWeight }: {
   ctx: Ctx; me: string; onYou: () => void; onWeek: (monday: string) => void; onWeight: () => void
@@ -75,18 +75,20 @@ export function JourneyView({ ctx, me, onYou, onWeek, onWeight }: {
   )
 }
 
-/** Start, now (the trend), goal, and the weekly points as a small line. No daily chart, no verdict. */
+/** Start (saved once, never moved), now (the trend; with no weigh-ins, his weight from setup or the You page), goal,
+    and the weekly points as a small line. No daily chart, no verdict. */
 function WeightSection({ ctx, jr, onWeight }: { ctx: Ctx; jr: JourneyEval; onWeight: () => void }) {
   const t = jr.trend
   const goal = ctx.a.target
   const kg = (n: number) => `${fmtKg(n)} kg`
-  const left = kgLeft(ctx.a.goal, goal, t.now ?? latestWeight(ctx.j) ?? ctx.a.weight)
+  const { start, now } = startAndNow(ctx.a, ctx.j)
+  const left = kgLeft(ctx.a.goal, goal, now)
   return (
     <section className="jweight" aria-label="Weight">
       <div className="section-head"><h2>Weight</h2></div>
       <div className="jweight__nums">
-        <span><em>Start</em><b>{kg(ctx.a.weight)}</b></span>
-        {t.now !== null && <span><em>Now</em><b>{kg(t.now)}</b></span>}
+        <span><em>Start</em><b>{kg(start)}</b></span>
+        <span><em>Now</em><b>{kg(now)}</b></span>
         {goal !== undefined && <span><em>Goal</em><b>{kg(goal)}</b>{left && <small>{left}</small>}</span>}
       </div>
       {t.weeks.length >= 2 && <WeightLine x={t.weeks.map(w => w.monday)} kept={t.kept} kg={t.weeks.map(w => w.kg)} />}

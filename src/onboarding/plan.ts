@@ -1,4 +1,5 @@
 import { containerMl, containerName, lowestHealthy, type Answers } from './answers'
+import type { PlanDetail } from '../lib/readPlan'
 
 /* The Plan: daily targets plus the reason behind each one.
    Standard, well-known maths (Mifflin-St Jeor for energy), explained in plain
@@ -23,6 +24,21 @@ export function maintenance(a: Answers): number {
   const walk = { low: 0, some: 0.05, good: 0.1, lots: 0.2 }[a.steps ?? 'low']
   const train = { none: 0, some: 0.05, regular: 0.1, lots: 0.15 }[a.workouts ?? 'none']
   return bmr(a) * Math.min(work + walk + train, 1.9)
+}
+
+/** The plan's own workout week tells us how much they train. Failing that, the days they typed. */
+export function withPlanTraining(a: Answers, plan: PlanDetail): Answers {
+  const days = plan.workout.length === 7 ? plan.workout.filter(d => !d.rest).length : a.myWorkoutDays
+  if (days === undefined) return a
+  return { ...a, workouts: days === 0 ? 'none' : days <= 2 ? 'some' : days <= 4 ? 'regular' : 'lots' }
+}
+
+const NO_PLAN: PlanDetail = { meals: [], rules: [], workout: [] }
+
+/** What he burns on a usual day, with the training his plan sets. The one burn number: setup shows it (rounded to 10),
+    the day maths, the plan's targets and the You page all use it. plan: a plan being checked that isn't saved on the answers yet. */
+export function burnOf(a: Answers, plan: PlanDetail | undefined = a.planDetail): number {
+  return maintenance(withPlanTraining(a, plan ?? NO_PLAN))
 }
 
 /** Setup screens whose answer changes what you burn. */
@@ -83,7 +99,7 @@ export function buildPlan(a: Answers): Plan {
   if (a.path === 'own') return ownPlan(a)
 
   const notes: string[] = []
-  const keep = maintenance(a)
+  const keep = burnOf(a)
   const lean = a.weight - lowestHealthy(a.height) < 1
   // No cutting at all for these, whatever the goal
   const noCut = has(a, 'pregnant') || has(a, 'eating') || lean

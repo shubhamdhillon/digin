@@ -3,8 +3,8 @@
   Meals with times and dishes, the workout week, water and the numbers the
   day maths needs. Nothing here is saved: it's rebuilt from the answers.
 */
-import { buildPlan, maintenance } from '../onboarding/plan'
-import { containerMl, type Answers } from '../onboarding/answers'
+import { buildPlan, burnOf } from '../onboarding/plan'
+import { containerMl, type Answers, type PlanEntry } from '../onboarding/answers'
 import type { PlanMeal } from '../lib/readPlan'
 import { HUE } from './palette'
 
@@ -39,6 +39,7 @@ export interface DayPlan {
 }
 
 export interface Coach {
+  burn: number         // what he burns on a usual day (burnOf), rounded to 10: the number setup shows
   target: number       // calories a day
   unit: number         // calories in one day of progress
   workoutKcal: number  // one session
@@ -119,10 +120,11 @@ export function targetOf(a: Answers): number {
 /** The numbers the day maths needs. */
 export function coachOf(a: Answers): Coach {
   const target = targetOf(a)
-  const burn = maintenance(a)
+  const burn = Math.round(burnOf(a) / 10) * 10
   const c = a.container ?? 'glass'   // the same fallback the plan uses for water
   const plan = buildPlan(a)
   return {
+    burn,
     target,
     unit: Math.max(250, Math.round(burn - target)),
     workoutKcal: Math.round(3.3 * a.weight),
@@ -134,6 +136,51 @@ export function coachOf(a: Answers): Coach {
     workoutsMin: 3,
     plannedFinish: a.byDate,
   }
+}
+
+/* ---------- The day maths' numbers by date ----------
+   A change to his answers counts from the day he makes it. Each change that moves a number adds a dated entry
+   (planLog, saved with the answers); every day is judged with the entry in force on that date. */
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000
+
+/** The day maths' numbers for these answers, as an entry from a date */
+export function entryOf(a: Answers, from: string): PlanEntry {
+  const c = coachOf(a)
+  return {
+    from, burn: c.burn, target: c.target, unit: c.unit, workoutKcal: c.workoutKcal, walkPerMin: r3(c.walkPerMin),
+    days: WEEKDAYS.filter(d => workoutWeek(a)[d]),
+  }
+}
+
+const sameEntry = (x: PlanEntry, y: PlanEntry) =>
+  x.burn === y.burn && x.target === y.target && x.unit === y.unit && x.workoutKcal === y.workoutKcal
+  && x.walkPerMin === y.walkPerMin && x.days.join() === y.days.join()
+
+/** His answers after a change, with the plan log brought up to date: when a number moves, an entry from today
+    (replacing one already made today). With no log yet, the answers before the change become the first entry. */
+export function withPlanEntry(prev: Answers, next: Answers, today: string): Answers {
+  const log = prev.planLog?.length ? prev.planLog : [entryOf(prev, '')]
+  const now = entryOf(next, today)
+  const last = log[log.length - 1]
+  if (sameEntry(last, now)) return { ...next, planLog: log }
+  return { ...next, planLog: last.from === today ? [...log.slice(0, -1), now] : [...log, now] }
+}
+
+/** The entry in force on a date: the last one from on or before it. Days before the log began use the first. */
+export function entryOn(a: Answers, key: string): PlanEntry | null {
+  const log = a.planLog
+  if (!log?.length) return null
+  let e = log[0]
+  for (const x of log) if (x.from <= key) e = x
+  return e
+}
+
+/** The numbers to judge a date by. The newest entry is his answers as they are now. */
+export function coachOn(a: Answers, coach: Coach, key: string): Coach {
+  const e = entryOn(a, key)
+  if (!e || e === a.planLog![a.planLog!.length - 1]) return coach
+  return { ...coach, burn: e.burn, target: e.target, unit: e.unit, workoutKcal: e.workoutKcal, walkPerMin: e.walkPerMin }
 }
 
 const SPREAD: Record<number, Weekday[]> = {
@@ -164,11 +211,13 @@ function tidyName(focus?: string): string {
   return /day$/i.test(cap) || /workout|cardio|run|walk|yoga/i.test(cap) ? cap : `${cap} day`
 }
 
-/** The plan for one weekday. */
-export function dayPlan(a: Answers, day: Weekday): DayPlan {
-  const coach = coachOf(a)
+/** The plan for one weekday. at: the dated entry in force that day (its target and workout weekdays), for a past day. */
+export function dayPlan(a: Answers, day: Weekday, at?: PlanEntry | null): DayPlan {
+  const target = at ? at.target : coachOf(a).target
+  const week = workoutWeek(a)
+  const name = at ? (at.days.includes(day) ? week[day] ?? 'Workout' : undefined) : week[day]
   const written = (a.planDetail?.meals ?? []).filter(isMeal)
-  const rest = !workoutWeek(a)[day]
+  const rest = !name
   let meals: Omit<MealPlan, 'kcal' | 'id'>[]
   let kcals: (number | undefined)[]
   if (written.length) {
@@ -192,11 +241,10 @@ export function dayPlan(a: Answers, day: Weekday): DayPlan {
   // Calories the plan didn't give are shared out of what's left of the day's target
   const known = kcals.reduce<number>((s, k) => s + (k ?? 0), 0)
   const unknown = kcals.filter(k => k === undefined).length
-  const share = unknown ? Math.max(0, coach.target - known) / unknown : 0
+  const share = unknown ? Math.max(0, target - known) / unknown : 0
   const withKcal = meals.map((m, i) => ({ ...m, kcal: Math.round(kcals[i] ?? share), id: `m${i}` }))
     .sort((x, y) => x.time - y.time)
-  const name = workoutWeek(a)[day]
-  const moves = a.planDetail?.workout.find(w => w.day === day && !w.rest)?.exercises
+  const moves = name ? a.planDetail?.workout.find(w => w.day === day && !w.rest)?.exercises : undefined
   return { meals: withKcal, workout: name ? { name, time: a.gymTime, ...(moves?.length ? { moves } : {}) } : null }
 }
 

@@ -4,7 +4,7 @@
   Spec: claude/transformation-app-today-spec.md in the project.
 */
 import type { Answers } from '../onboarding/answers'
-import { coachOf, dayPlan, DAY_NAME, shortName, type Coach, type DayPlan, type Weekday } from './plan'
+import { coachOf, coachOn, dayPlan, DAY_NAME, entryOn, shortName, type Coach, type DayPlan } from './plan'
 import { addDays, dateOf, daysBetween, dayLog, mondayOf, weekdayOf, type DayLog, type Extra, type Journal } from './log'
 import { catOf } from './food'
 import { counted, mealTotal, readMeal, rowName } from './meal'
@@ -48,12 +48,15 @@ export function makeCtx(a: Answers, j: Journal, today: string, now: number): Ctx
   return { a, coach: coachOf(a), j, today, now }
 }
 
-const planCache = new WeakMap<Answers, Partial<Record<Weekday, DayPlan>>>()
+const planCache = new WeakMap<Answers, Record<string, DayPlan>>()
+/** The plan for a date: its weekday's meals, with the target and workout weekdays in force on that date (planLog) */
 export function planFor(a: Answers, key: string): DayPlan {
   let c = planCache.get(a)
   if (!c) { c = {}; planCache.set(a, c) }
   const w = weekdayOf(key)
-  return (c[w] ??= dayPlan(a, w))
+  const e = entryOn(a, key)
+  const at = e && e !== a.planLog![a.planLog!.length - 1] ? e : null   // the newest entry is the answers as they are
+  return (c[`${w}|${at ? at.from : 'now'}`] ??= dayPlan(a, w, at))
 }
 
 const loggedAnything = (l: DayLog) =>
@@ -128,7 +131,8 @@ export function firstNeeds(e: DayEval): NeedsSpot | null {
 export const extraKcal = (x: Extra) => (x.pending?.stuck ? 0 : x.kcal ?? 0)
 
 export function evalDay(ctx: Ctx, key: string): DayEval {
-  const { coach, j } = ctx
+  const { j } = ctx
+  const coach = coachOn(ctx.a, ctx.coach, key)   // the numbers in force that day: a later change never rewrites it
   const plan = planFor(ctx.a, key)
   const log = dayLog(j, key)
   const rest = !plan.workout
