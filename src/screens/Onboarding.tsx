@@ -13,7 +13,7 @@ import {
 import { checkPlan, headline } from '../onboarding/planCheck'
 import { bmr, burnOf } from '../onboarding/plan'
 import PlanCheck from '../components/PlanCheck'
-import { FinishLines } from '../today/kit'
+import { CalendarSheet, FinishLines } from '../today/kit'
 import { finishOf, paceOptions, paceTiles, pickedPace } from '../onboarding/finish'
 import { todayKey } from '../today/log'
 
@@ -105,13 +105,21 @@ function BurnReveal({ calories, from }: { calories: number; from: number }) {
   )
 }
 
-/** Opens a date field's own picker. Where the browser can't (or refuses, as inside some frames), the field gets focus
-    instead, so typing a date still works. */
-function openPicker(input: HTMLInputElement) {
-  try {
-    if (typeof input.showPicker === 'function') { input.showPicker(); return }
-  } catch { /* not allowed here: fall back to focus */ }
-  input.focus()
+/** The finish date as one row: the date in full, or "Pick a date", with the calendar on the right. A tap opens the
+    calendar sheet over everything; only its Done changes the date. */
+function DateRow({ value, onPick }: { value?: string; onPick: (key: string) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="date-row date-row--tap" onClick={() => setOpen(true)}>
+        <span className={value ? '' : 'date-row__empty'}>
+          {value ? new Date(`${value}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Pick a date'}
+        </span>
+        <I name="calendar-check" />
+      </button>
+      {open && <CalendarSheet value={value} today={todayKey()} onClose={d => { setOpen(false); if (d && d !== value) onPick(d) }} />}
+    </>
+  )
 }
 
 /** The pace step: the promise up top, the paces as tiles at the bottom, just above Continue. Each tile is the pace's name
@@ -172,24 +180,7 @@ const STEPS: Step[] = [
           selected={one(a.dateMode)}
           onPick={v => set({ dateMode: v })}
         />
-        {a.dateMode === 'fixed' && (
-          // iPhones draw an empty date box as a blank bar, so we draw our own and lay the real one invisibly on top.
-          // Desktop Chrome opens its picker only from its own calendar button, so a click (or Enter, Space) opens it here.
-          <label className="date-pick date-pick--under date-pick--tap">
-            <span className={a.byDate ? '' : 'date-pick__empty'}>
-              {a.byDate ? new Date(`${a.byDate}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Pick a date'}
-            </span>
-            <I name="calendar-check" />
-            <input
-              type="date" aria-label="Your finish date"
-              min={new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10)}
-              value={a.byDate ?? ''}
-              onChange={e => set({ byDate: e.target.value || undefined })}
-              onClick={e => openPicker(e.currentTarget)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPicker(e.currentTarget) } }}
-            />
-          </label>
-        )}
+        {a.dateMode === 'fixed' && <DateRow value={a.byDate} onPick={d => set({ byDate: d })} />}
       </>
     ),
   },

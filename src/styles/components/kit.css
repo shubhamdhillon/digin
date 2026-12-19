@@ -186,4 +186,20 @@
   .finish--pace .finish__flag { width: 64px; height: 64px; margin-bottom: var(--space-4); }
   .finish--pace .finish__big { margin: 0; font-size: var(--size-76); font-weight: var(--weight-heavy); line-height: 1; }
   @media (prefers-reduced-motion: reduce) { .finish__flag { animation: none; } }
+
+  /* Calendar: round arrows either side of the month, weekday letters, then the days (each at least 38px) */
+  .kit-cal { margin-bottom: var(--space-5); }
+  .kit-cal__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
+  .kit-cal__month { color: var(--text); font-size: var(--size-17); font-weight: var(--weight-bold); }
+  .kit-cal__arrow { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--second-fill); color: var(--label); }
+  /* A hidden arrow keeps its place, so the month never moves */
+  .kit-cal__arrow[hidden] { display: grid; visibility: hidden; }
+  .kit-cal__grid { display: grid; grid-template-columns: repeat(7, minmax(38px, 1fr)); row-gap: var(--space-1); justify-items: center; }
+  .kit-cal__weekday { color: var(--hint); font-size: var(--size-13); font-weight: var(--weight-bold); padding-bottom: var(--space-2); }
+  .kit-cal__day {
+    width: 38px; height: 38px; border-radius: 50%;
+    color: var(--text); font-size: var(--size-15); font-weight: var(--weight-semibold);
+  }
+  .kit-cal__day:disabled { color: var(--hint); }
+  .kit-cal__day[aria-pressed="true"] { background: var(--choice-fill); color: var(--on-choice); font-weight: var(--weight-bold); }
 }
