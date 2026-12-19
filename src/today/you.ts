@@ -334,7 +334,7 @@ export function paceSheetKind(a: Answers): 'pick' | 'plan' | 'lowest' {
   if (!made(a)) return 'plan'
   return paceOptions(a).length >= 2 ? 'pick' : 'lowest'
 }
-export const PACE_LINE = { plan: "Your plan's calories set this pace.", lowest: "Your calories are already at the lowest we'll safely go." }
+export const PACE_LINE = { plan: "Your plan's calories set this pace. To change it, upload a new plan with different calories.", lowest: "Your calories are already at the lowest we'll safely go." }
 
 /** Continue with this pace changes nothing: it's the pace on record (an older plan has none, so any pick is a change) */
 export const samePace = (a: Answers, pace: Pace | undefined) => pace === undefined || (!olderPlan(a) && pace === pickedPace(a))

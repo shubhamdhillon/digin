@@ -291,7 +291,7 @@ describe('the Pace row and sheet', () => {
     const up = uploadedPlan({ dateMode: 'pick' })
     expect(rowValue(up, 'pace')).toEqual({ text: "Your plan's pace" })
     expect(paceSheetKind(up)).toBe('plan')
-    expect(PACE_LINE.plan).toBe("Your plan's calories set this pace.")
+    expect(PACE_LINE.plan).toBe("Your plan's calories set this pace. To change it, upload a new plan with different calories.")
   })
 
   test('every pace on the safe floor: read-only, with its own line', () => {
