@@ -15,7 +15,7 @@ import { dateModeOf, endsText, planCaloriesOf, waistEnds, weeklyRate, whenText }
 import { GAIN_RATE } from '../lib/makePlan'
 import { addDays, daysBetween, mondayOf, type Journal, type TapeCheck } from './log'
 import { evalDay, evalWeek, finishShown, fmtDate, plannedOf, weekIndex, type Ctx, type DayEval } from './score'
-import { baseFor, changeLimit, changeWord, checkOrder, liftMove, liftsMove, nextCheck, openCheck, sameLifts, shown, weekOf, type LiftMove, type Unit } from './tape'
+import { baseFor, startDue, changeLimit, changeWord, checkOrder, liftMove, liftsMove, nextCheck, openCheck, sameLifts, shown, weekOf, type LiftMove, type Unit } from './tape'
 import { trendOf, weightVerdict, type Trend } from './weight'
 
 /* ---------- Days ---------- */
@@ -259,6 +259,12 @@ function weeksVerdict(ctx: Ctx): Verdict {
   return w.kept >= 0.75 * w.counted ? v('Holding', line, 'on') : v('Slipping', line, 'late')
 }
 
+/** His newest weigh-in, for Journey's Log weight row: "84.0 kg · 14 Dec", or "None yet" */
+export function newestWeight(j: Journal, today: string): string {
+  const key = Object.keys(j.weights ?? {}).filter(k => k <= today).sort().pop()
+  return key ? `${j.weights![key].kg.toFixed(1)} kg · ${short(key)}` : 'None yet'
+}
+
 /* ---------- Card 3: How far ---------- */
 
 export interface HowFar {
@@ -281,7 +287,7 @@ const short = (key: string) => {
 function tapeLabel(ctx: Ctx): string {
   if (openCheck(ctx.a, ctx.j, ctx.today)) return 'Tape due'
   const startDone = !!ctx.j.checks?.start && Object.keys(ctx.j.checks.start).length > 0
-  if (!startDone) return `Tape ${short(addDays(ctx.j.start, 1))}`
+  if (!startDone) return `Tape ${short(startDue(ctx.j))}`
   const n = nextCheck(ctx.j, ctx.today)
   return n ? `Tape ${short(n.key)}` : ''
 }

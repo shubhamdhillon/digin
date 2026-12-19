@@ -72,6 +72,10 @@ function dueScheduled(j: Journal, today: string): { key: string; week: number } 
   return found
 }
 
+/** The start check is due from the first morning after setup: the later of the start and the day after joining.
+    (Setup before noon starts today, so it's tomorrow; after noon the start is tomorrow, its first morning.) */
+export const startDue = (j: Journal) => [j.start, addDays(j.joined, 1)].sort().pop()!
+
 /** The next scheduled check not due yet: its Monday and week. null until the start check has a part saved. */
 export function nextCheck(j: Journal, today: string): { key: string; week: number } | null {
   const days = savedDays(j.checks?.start)
@@ -91,7 +95,7 @@ export function openCheck(a: Answers, j: Journal, today: string): OpenCheck | nu
     const missing = missingParts(a, j, next.key)
     return missing.length ? { ...next, missing } : null
   }
-  if (today < addDays(j.start, 1)) return null
+  if (today < startDue(j)) return null
   const missing = missingParts(a, j, 'start')
   return missing.length ? { key: 'start', week: null, missing } : null
 }

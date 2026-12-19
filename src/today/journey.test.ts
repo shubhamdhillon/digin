@@ -8,7 +8,7 @@ import { addDays, type DayLog, type Journal } from './log'
 import { evalDay, header, type Ctx } from './score'
 import { withWeight, trendOf, weightVerdict } from './weight'
 import { tapePart, withPart } from './tape'
-import { closedDays, filledIn, goingLabel, howFar, howItsGoing, keptDay, plannedGain } from './journey'
+import { closedDays, filledIn, goingLabel, howFar, newestWeight, howItsGoing, keptDay, plannedGain } from './journey'
 
 const START = '2026-11-02'   // a Monday: week 1
 const week = (n: number, day = 0) => addDays(START, (n - 1) * 7 + day)
@@ -223,6 +223,8 @@ describe('how far', () => {
     expect(howFar(ctxOf(who('lose', { target: 80, dateMode: 'pick', byDate: week(12, 3) }), done, week(2))).right).toBe('Tape 23 Nov')
     // The start day: the start check is due tomorrow
     expect(howFar(ctxOf(who('recomp', { dateMode: 'pick', byDate: week(12) }), base(), START)).right).toBe('Tape 3 Nov')
+    // Setup the evening before the start: due on the start day itself
+    expect(howFar(ctxOf(who('recomp', { dateMode: 'pick', byDate: week(12) }), { ...base(), joined: addDays(START, -1) }, addDays(START, -1))).right).toBe('Tape 2 Nov')
     expect(howFar(ctxOf(who('lose', { target: 80, waistKnown: false, dateMode: 'pick', byDate: week(12, 3) }), base(), week(2))).right).toBe('First weigh-in counts')
   })
   test('losing fat, picked: the kilos to go, and where the date moved', () => {
@@ -258,5 +260,12 @@ describe('the header', () => {
     const a = who('lose', { target: 80, startKg: 90, dateMode: 'fixed', byDate: week(6, 3) })
     const j = fill(base(), week(6), week(6, 1), () => day(MEALS))
     expect(header(ctxOf(a, j, week(6), 14 * 60)).big).toBe('Last week')
+  })
+})
+
+describe('the log weight row', () => {
+  test('his newest weigh-in, or none yet', () => {
+    expect(newestWeight(base(), week(2))).toBe('None yet')
+    expect(newestWeight(weekly([84.25, 84]), week(2, 3))).toBe('84.0 kg · 9 Nov')
   })
 })

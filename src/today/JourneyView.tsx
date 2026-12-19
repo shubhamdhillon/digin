@@ -3,12 +3,13 @@
 import { DaySquare } from './Week'
 import { addDays, mondayOf } from './log'
 import { evalWeek, fmtDate, type Ctx } from './score'
-import { NavRow, QuietLink } from './kit'
-import { Line, YouButton } from './YouView'
+import { NavRow } from './kit'
+import { Card, Line, YouButton } from './YouView'
 import { TapeCard } from './TodayView'
 import { lastCheck } from './tape'
-import { goingLabel, howFar, howItsGoing, noResult } from './journey'
+import { goingLabel, howFar, howItsGoing, newestWeight, noResult } from './journey'
 import iRuler from '@phosphor-icons/core/assets/regular/ruler.svg?raw'
+import iScales from '@phosphor-icons/core/assets/regular/scales.svg?raw'
 
 export function JourneyView({ ctx, me, onYou, onWeek, onWeight, onTape, onTapeResult }: {
   ctx: Ctx; me: string; onYou: () => void; onWeek: (monday: string) => void; onWeight: () => void
@@ -53,8 +54,12 @@ export function JourneyView({ ctx, me, onYou, onWeek, onWeight, onTape, onTapeRe
         </div>
         <p className="jbar__under"><span>Week {Math.min(far.week, far.total)} of {far.total}</span>{far.right && <span>{far.right}</span>}</p>
       </section>
-      <QuietLink onClick={onWeight}>Log weight</QuietLink>
-      {last && <NavRow icon={<Line raw={iRuler} />} label="Last tape check" value={fmtDate(last.day)} onClick={() => onTapeResult(last.key)} />}
+      <div className="jrows">
+        <Card>
+          <NavRow icon={<Line raw={iScales} />} label="Log weight" value={newestWeight(ctx.j, ctx.today)} onClick={onWeight} />
+          {last && <NavRow icon={<Line raw={iRuler} />} label="Last tape check" value={fmtDate(last.day)} onClick={() => onTapeResult(last.key)} />}
+        </Card>
+      </div>
 
       <div className="section-head">
         <h2>Your weeks</h2>

@@ -6,7 +6,7 @@ import { addDays, type Journal, type LiftSet } from './log'
 import { withWeight } from './weight'
 import {
   apartText, cardLine, cardTitle, changeLimit, changeWord, keptValue, lastCheck, liftMove, liftsMove, needsThird, openCheck,
-  nextCheck, readLength, resultHead, savedDay, savedPart, resultRows, shown, tapePart, tapeParts, typedOf, weightFirst, withArmSide, withLiftNames, withPart,
+  nextCheck, readLength, startDue, resultHead, savedDay, savedPart, resultRows, shown, tapePart, tapeParts, typedOf, weightFirst, withArmSide, withLiftNames, withPart,
 } from './tape'
 
 const START = '2026-11-02'   // a Monday: week 1
@@ -49,6 +49,15 @@ describe('the schedule', () => {
     expect(openCheck(a, base(), START)).toBeNull()
     expect(openCheck(a, base(), week(1, 1))).toEqual({ key: 'start', week: null, missing: ['waist', 'arm', 'lifts'] })
     expect(openCheck(a, startDone(base(), week(1, 1)), week(1, 2))).toBeNull()
+  })
+  test('setup the evening before the start: due on the start day, its first morning', () => {
+    const j = { ...base(), joined: addDays(START, -1) }
+    expect(startDue(j)).toBe(START)
+    expect(openCheck(a, j, addDays(START, -1))).toBeNull()
+    expect(openCheck(a, j, START)?.key).toBe('start')
+  })
+  test('setup on the start morning: due the day after, as before', () => {
+    expect(startDue(base())).toBe(week(1, 1))
   })
   test('an account already past it: due now, and stays due while nothing is saved, past week 4', () => {
     expect(openCheck(a, base(), week(9, 3))?.key).toBe('start')
