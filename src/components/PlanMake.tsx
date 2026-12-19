@@ -10,9 +10,13 @@ interface Go { next: () => void; back: () => void }
 export const madeFor = (a: Answers) =>
   [a.diet, a.myWorkoutDays, a.workoutTypes.join('+'), a.goal, a.experience, a.weight, a.wake, a.sleep, a.workStart, a.workEnd, a.gymTime, a.health.join('+'), a.pace ?? 'steady'].join('|')
 
+/** Every new plan has its pace on record: Steady unless he chose another */
+const paced = (a: Answers): Answers => ({ ...a, pace: a.pace ?? 'steady' })
+
 /** Saves a made plan the same way an uploaded one is saved, so every screen after treats them alike. */
 function keep(a: Answers, set: Set, r: ReadPlanResult) {
   set({
+    pace: a.pace,
     planSource: 'make', planPicked: 0, planMadeFor: madeFor(a),
     planFound: { summary: r.summary, estimated: false, found: [] },
     planDetail: { meals: r.meals, rules: r.rules, workout: r.workout },
@@ -40,9 +44,10 @@ export function PlanMaking({ a, set, go }: { a: Answers; set: Set; go: Go }) {
     if (a.planDetail && a.planMadeFor === madeFor(a)) { go.next(); return }
     let gone = false
     const wait = new Promise(r => setTimeout(r, 2400))   // long enough to see what is happening
-    Promise.all([makePlan(a), wait]).then(([r]) => {
+    const at = paced(a)
+    Promise.all([makePlan(at), wait]).then(([r]) => {
       if (gone) return
-      keep(a, set, r)
+      keep(at, set, r)
       go.next()
     }).catch(e => {
       if (!gone) setError(e instanceof MakePlanError ? e.message : "That didn't work. Try again.")
@@ -79,7 +84,7 @@ export function MakeAgain({ a, set }: { a: Answers; set: Set }) {
       <button type="button" className={`text-button ${busy ? 'is-busy' : ''}`} disabled={busy}
         onClick={() => {
           setBusy(true); setError('')
-          makePlan(a, tries).then(r => { keep(a, set, r); setTries(n => n + 1) })
+          makePlan(paced(a), tries).then(r => { keep(paced(a), set, r); setTries(n => n + 1) })
             .catch(e => setError(e instanceof MakePlanError ? e.message : "That didn't work. Try again."))
             .finally(() => setBusy(false))
         }}>

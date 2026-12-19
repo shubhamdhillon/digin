@@ -16,15 +16,16 @@ import type { Finish } from '../onboarding/finish'
 
 /** The finish promise: the flag, then three centred lines (the third left out when empty), and the why line in the
     faintest colour. One piece for setup's finish and pace steps and the You page's "Your new finish" sheet.
-    small: the smaller flag, for a sheet. children: under the lines (setup's pace control). */
-export function FinishLines({ f, small = false, children }: { f: Finish; small?: boolean; children?: ReactNode }) {
+    small: the smaller flag, for a sheet. pace: the pace step's tighter layout (small flag, bigger number, no why line).
+    children: under the lines. */
+export function FinishLines({ f, small = false, pace = false, children }: { f: Finish; small?: boolean; pace?: boolean; children?: ReactNode }) {
   return (
-    <div className={`finish${small ? ' finish--small' : ''}`}>
+    <div className={`finish${small ? ' finish--small' : ''}${pace ? ' finish--pace' : ''}`}>
       <img className="finish__flag" src={flag} alt="" />
       <p className="finish__lead">{f.lead}</p>
       <p className="finish__big">{f.big}</p>
       {f.sub && <p className="finish__sub">{f.sub}</p>}
-      {f.why && <p className="finish__why">{f.why}</p>}
+      {f.why && !pace && <p className="finish__why">{f.why}</p>}
       {children}
     </div>
   )

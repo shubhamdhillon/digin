@@ -180,5 +180,9 @@
   .finish__why { margin-top: var(--space-4); color: var(--hint); font-size: var(--size-14); font-weight: var(--weight-regular); }
   .finish--small { padding: var(--space-2) 0 var(--space-6); }
   .finish--small .finish__flag { width: 88px; height: 88px; margin-bottom: var(--space-4); }
+  /* The pace step: a 64px flag, and the number big and extra-bold with its lines close above and below */
+  .finish--pace { padding: 0; }
+  .finish--pace .finish__flag { width: 64px; height: 64px; margin-bottom: var(--space-4); }
+  .finish--pace .finish__big { margin: 0; font-size: var(--size-76); font-weight: var(--weight-heavy); line-height: 1; }
   @media (prefers-reduced-motion: reduce) { .finish__flag { animation: none; } }
 }

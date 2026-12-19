@@ -95,14 +95,19 @@ function waterLine(a: Answers, ml: number, more = ' A little more on hot days an
   }
 }
 
+/** No cutting at all, whatever the goal: pregnant or breastfeeding, an eating disorder, or already light for his height.
+    For building muscle, which never cuts, only the health answers count. */
+export function noCutOf(a: Answers): boolean {
+  if (has(a, 'pregnant') || has(a, 'eating')) return true
+  return a.goal !== 'muscle' && a.weight - lowestHealthy(a.height) < 1
+}
+
 export function buildPlan(a: Answers): Plan {
   if (a.path === 'own') return ownPlan(a)
 
   const notes: string[] = []
   const keep = burnOf(a)
-  const lean = a.weight - lowestHealthy(a.height) < 1
-  // No cutting at all for these, whatever the goal
-  const noCut = has(a, 'pregnant') || has(a, 'eating') || lean
+  const noCut = noCutOf(a)
 
   let calories = keep
   let calReason = 'What your body uses on a usual day, so weight holds.'

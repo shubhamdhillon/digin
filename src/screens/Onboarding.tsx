@@ -14,9 +14,8 @@ import { checkPlan, headline } from '../onboarding/planCheck'
 import { bmr, burnOf } from '../onboarding/plan'
 import PlanCheck from '../components/PlanCheck'
 import { FinishLines } from '../today/kit'
-import { finishOf, type Finish } from '../onboarding/finish'
+import { finishOf, paceOptions, paceTiles, pickedPace } from '../onboarding/finish'
 import { todayKey } from '../today/log'
-import type { Pace } from '../onboarding/answers'
 
 /* The waist drawing (src/assets/setup/waist.webp). Read this way so the build still works before the file is added. */
 const waistArt = Object.values(import.meta.glob<string>('../assets/setup/waist.webp', { eager: true, import: 'default' }))[0]
@@ -106,16 +105,20 @@ function BurnReveal({ calories, from }: { calories: number; from: number }) {
   )
 }
 
-/** Three paces, each with its finish. Only the date moves; the kilos stay. */
-function PacePick({ f, pace, onPick }: { f: Finish; pace: Pace; onPick: (p: Pace) => void }) {
-  if (!f.paces) return null
+/** The pace step: the promise up top, the paces as tiles at the bottom, just above Continue. Each tile is the pace's name
+    over what it changes. A tap changes the plan's calories, and the lines with them, straight away. */
+function PaceStep({ a, set }: { a: Answers; set: (p: Partial<Answers>) => void }) {
+  const today = todayKey()
+  const picked = pickedPace(a)
+  const f = finishOf(a, today, picked)
+  if (!f) return null
   return (
-    <div className="pace-pick">
-      <p className="pace-pick__label">Choose your pace</p>
-      <div className="segmented pace-pick__row" role="group" aria-label="Choose your pace">
-        {f.paces.map(p => (
-          <button key={p.pace} type="button" aria-pressed={pace === p.pace} onClick={() => onPick(p.pace)}>
-            <b>{p.name}</b><span>{p.when}</span>
+    <div className="pace-step">
+      <FinishLines f={{ ...f, why: '' }} pace />
+      <div className="pace-tiles" role="group" aria-label="Choose your pace">
+        {paceTiles(a, today).map(t => (
+          <button key={t.pace} type="button" className="option-row pace-tile" aria-pressed={picked === t.pace} onClick={() => set({ pace: t.pace })}>
+            <b>{t.name}</b><span>{t.text}</span>
           </button>
         ))}
       </div>
@@ -416,16 +419,13 @@ const STEPS: Step[] = [
     ),
   },
   {
-    // Losing fat with the app picking the date, on a plan the app makes: the pace sets the plan's calories,
-    // so it's chosen here, before the plan is made. Only the date moves with it; the kilos stay.
+    // On a plan the app makes, the pace sets the plan's calories, so it's chosen here, before the plan is made.
+    // Only when at least two paces really set different calories (none for Stay fit or the no-cut health answers).
     id: 'pace', section: 3, result: true,
-    when: a => a.planSource === 'make' && a.goal === 'lose' && a.dateMode === 'pick',
+    when: a => paceOptions(a).length >= 2,
     title: () => 'Choose your pace',
     ready: () => true,
-    body: (a, set) => {
-      const f = finishOf(a, todayKey())
-      return f ? <FinishLines f={f}><PacePick f={f} pace={a.pace ?? 'steady'} onPick={p => set({ pace: p })} /></FinishLines> : null
-    },
+    body: (a, set) => <PaceStep a={a} set={set} />,
   },
   {
     id: 'making', section: 3, auto: true, when: a => a.planSource === 'make',
