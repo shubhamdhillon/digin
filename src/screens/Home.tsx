@@ -10,6 +10,8 @@ import { Art, Check, Coin, Flag, WaterDrop, type ArtName } from '../today/Art'
 import { TodayView } from '../today/TodayView'
 import { Tour, type TourStep } from '../today/Tour'
 import { JourneyView } from '../today/JourneyView'
+import { TapeSheet, type TapeOpen } from '../today/TapeSheet'
+import { openCheck } from '../today/tape'
 import {
   DaySheet, NightSheet, PlusSheet, RestSheet, WalkSheet, WaterSheet, WeekSheet, WeightSheet, WorkoutSheet,
 } from '../today/sheets'
@@ -57,6 +59,7 @@ type SheetState =
   | { kind: 'rest'; key: string }
   | { kind: 'water'; key: string }
   | { kind: 'weight'; due?: 'due' | 'missed' }
+  | { kind: 'tape'; open: TapeOpen }
   | { kind: 'day'; key: string }
   | { kind: 'week'; monday: string }
   | { kind: 'walk'; key: string }
@@ -76,6 +79,8 @@ interface Toast extends ToastMsg { undo?: () => void; id: number }
 
 const CACHE = (who: string) => `digin.setup.cache.${who || 'me'}`
 const TOUR = 'digin.tour.v1'
+/** The day the lifts were last asked for after a workout: once a day at most, on this phone */
+const LIFTS_ASKED = 'digin.tape.liftsAsked'
 
 function readCache(who: string): Answers | null {
   try { const raw = localStorage.getItem(CACHE(who)); return raw ? { ...defaultAnswers, ...JSON.parse(raw) } : null } catch { return null }
@@ -456,6 +461,23 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
       return { ...d, workout: { ...(d.workout ?? {}), status, at: status === 'done' ? at() : d.workout?.at } }
     }, toastText ? { text: toastText, icon: 'barbell', color: ICON.workout } : undefined)
     if (status === 'done') light(`${key}:workout`)
+    if (status === 'done' && key === today) askLifts()
+  }
+
+  /** After a workout is marked done, while the open tape check has no lifts: its sheet at the lifts step, once a day.
+      Opened over the done toast (which keeps its undo), once the sheet that marked it has closed. */
+  const askLifts = () => {
+    const c = openCheck(ctx.a, jRef.current, today)
+    if (!c?.missing.includes('lifts')) return
+    try {
+      if (localStorage.getItem(LIFTS_ASKED) === today) return
+      localStorage.setItem(LIFTS_ASKED, today)
+    } catch { /* no storage: asked anyway */ }
+    window.setTimeout(() => {
+      closeToken.current++
+      setClosing(false)
+      setSheetRaw({ kind: 'tape', open: { from: 'workout', key: c.key } })
+    }, 450)
   }
 
   const act = {
@@ -491,6 +513,10 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
     youOpen: () => openYou(),
     extraOpen: (index: number) => openExtras(viewKey, { index }),
     weighOpen: () => setSheet({ kind: 'weight', due: weighCard(ctx.j, ctx.today, ctx.a.weighIn ?? 'mon') ?? undefined }),
+    tapeOpen: () => {
+      const c = openCheck(ctx.a, jRef.current, ctx.today)
+      if (c) setSheet({ kind: 'tape', open: { from: 'check', key: c.key } })
+    },
   }
 
   /* The night question, and the morning after. Only when nothing else is open. */
@@ -674,6 +700,9 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
             setToast({ id: Date.now(), text: `Saved ${fmtKg(kg)} kg.` })
           }} />
       }
+      case 'tape':
+        return <TapeSheet key={`${sheet.open.from}:${sheet.open.key}`} a={a} j={j} today={today} open={sheet.open} onClose={close}
+          onSave={change => commit(change(jRef.current))} />
       case 'you-edit':
         return <EditSheet key={sheet.row} a={a} id={sheet.row} start={sheet.start} keep={sheet.keep} nowKg={nowKg} onClose={close}
           onSave={patch => (sheet.row === 'date' ? continueFinish(patch) : saveAnswer(sheet.row, patch, sheet.start))} />
@@ -735,7 +764,8 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
         {tab === 'today' && !fillKey && tourDone && <InstallCard logged={logged} />}
         {tab === 'today'
           ? <TodayView ctx={ctx} viewKey={viewKey} fill={!!fillKey} justLit={justLit} act={act} me={me} />
-          : <JourneyView ctx={ctx} me={me} onYou={openYou} onWeek={monday => setSheet({ kind: 'week', monday })} onWeight={() => setSheet({ kind: 'weight' })} />}
+          : <JourneyView ctx={ctx} me={me} onYou={openYou} onWeek={monday => setSheet({ kind: 'week', monday })} onWeight={() => setSheet({ kind: 'weight' })}
+            onTape={act.tapeOpen} onTapeResult={key => setSheet({ kind: 'tape', open: { from: 'result', key } })} />}
       </div>
 
       {you && (

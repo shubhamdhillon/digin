@@ -4,14 +4,20 @@ import { DaySquare } from './Week'
 import { addDays, daysBetween, mondayOf } from './log'
 import { evalJourney, evalWeek, fmtDate, weekIndex, weekWalk, type Ctx, type JourneyEval } from './score'
 import { ICON } from './palette'
-import { QuietLink } from './kit'
-import { YouButton } from './YouView'
+import { NavRow, QuietLink } from './kit'
+import { Line, YouButton } from './YouView'
+import { TapeCard } from './TodayView'
+import { lastCheck } from './tape'
+import iRuler from '@phosphor-icons/core/assets/regular/ruler.svg?raw'
 import { kgLeft } from './you'
 import { fmtKg, startAndNow } from './weight'
 
-export function JourneyView({ ctx, me, onYou, onWeek, onWeight }: {
+export function JourneyView({ ctx, me, onYou, onWeek, onWeight, onTape, onTapeResult }: {
   ctx: Ctx; me: string; onYou: () => void; onWeek: (monday: string) => void; onWeight: () => void
+  /** The open tape check's sheet; a past check's result */
+  onTape: () => void; onTapeResult: (key: string) => void
 }) {
+  const last = lastCheck(ctx.j)
   const jr = evalJourney(ctx)
   const thisMonday = mondayOf(ctx.today)
   const firstMonday = mondayOf(ctx.j.start)
@@ -28,6 +34,7 @@ export function JourneyView({ ctx, me, onYou, onWeek, onWeight }: {
         <h1 className="journey__title">Journey</h1>
         <YouButton name={me} onClick={onYou} />
       </div>
+      <TapeCard ctx={ctx} onOpen={onTape} />
       <section className="jhero">
         <Flag size={52} color={ICON.accent} />
         {v.kind === 'reached'
@@ -53,6 +60,7 @@ export function JourneyView({ ctx, me, onYou, onWeek, onWeight }: {
       </section>
 
       <WeightSection ctx={ctx} jr={jr} onWeight={onWeight} />
+      {last && <NavRow icon={<Line raw={iRuler} />} label="Last tape check" value={fmtDate(last.day)} onClick={() => onTapeResult(last.key)} />}
 
       <div className="section-head">
         <h2>Your weeks</h2>

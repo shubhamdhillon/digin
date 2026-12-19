@@ -114,6 +114,27 @@ export interface Journal {
   foods?: Record<string, KnownFood>
   /** His weight by date, one per date (see weight.ts) */
   weights?: Record<string, { kg: number; t?: number }>
+  /** Tape checks, by which check: 'start', or the Monday it came due (see tape.ts) */
+  checks?: Record<string, TapeCheck>
+  /** Kept once for every tape check: which arm, and the two lifts (or that he doesn't lift) */
+  tape?: TapeSettings
+}
+
+/** One measured part of a tape check. Lengths in cm, like answers.waist. */
+export interface TapePart {
+  readings: number[]   // the 2 or 3 typed, in cm
+  value: number        // the one kept: the average of two, the middle of three
+  day: string          // the app day it was taken
+  late?: true          // the waist, saved at or after 12:00 (after food it reads bigger)
+  t?: number
+}
+/** One lift's best set. kg missing for a bodyweight move. */
+export interface LiftSet { name: string; kg?: number; reps: number }
+export interface LiftsPart { sets: LiftSet[]; day: string; t?: number }
+export interface TapeCheck { waist?: TapePart; arm?: TapePart; lifts?: LiftsPart }
+export interface TapeSettings {
+  arm?: { side: 'left' | 'right'; t?: number }
+  lifts?: { names?: [string, string]; none?: true; t?: number }
 }
 
 export type FoodCat = 'home' | 'fruit' | 'pizza' | 'burger' | 'fried' | 'sweets' | 'packaged' | 'drinks' | 'takeaway' | 'other'

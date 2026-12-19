@@ -209,4 +209,59 @@
   .pace-tile { flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 14px 8px; text-align: center; }
   .pace-tile b { font-size: var(--size-16); font-weight: var(--weight-bold); color: var(--text); }
   .pace-tile span { max-width: 100%; overflow: hidden; white-space: nowrap; font-size: var(--size-14); font-weight: var(--weight-regular); color: var(--text-muted); }
+
+  /* Readings (the tape check): boxes side by side, each its label above, the typed number and its unit inside */
+  .kit-reads { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-3); margin: var(--space-4) 0 var(--space-2); }
+  .kit-read { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+  .kit-read__label { font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted); padding-left: var(--space-1); }
+  .kit-read__box {
+    display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md); background: var(--field); box-shadow: inset 0 0 0 1px transparent;
+  }
+  .kit-read__box:focus-within { box-shadow: inset 0 0 0 1px var(--action); }
+  .kit-read__box.is-off { opacity: 0.4; }
+  .kit-read__box input {
+    flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text);
+    caret-color: var(--action); font: inherit; font-size: max(16px, var(--size-28)); font-weight: var(--weight-black);
+    font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text;
+  }
+  .kit-read__box small { flex: none; font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--text-muted); }
+  .kit-read__box--text input { font-size: max(16px, var(--size-16)); font-weight: var(--weight-bold); }
+  .kit-read__box--text input::placeholder { color: var(--hint); }
+  .kit-read__step { display: flex; align-items: center; gap: var(--space-2); }
+  .kit-read__step .kit-read__box { flex: 1; }
+  .kit-read__btn {
+    width: 40px; height: 40px; flex: none; border-radius: var(--radius-pill); background: transparent;
+    box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-size: var(--size-18); font-weight: var(--weight-bold); line-height: 1;
+  }
+  .kit-read__btn:active { opacity: 0.7; }
+  .kit-read__btn:disabled { opacity: 0.35; }
+
+  /* A titled group of fields (one lift) */
+  .kit-group { margin-top: var(--space-4); }
+  .kit-group + .kit-group { padding-top: var(--space-4); border-top: 1px solid var(--rule); }
+  .kit-group__title { display: block; font-size: var(--size-16); font-weight: var(--weight-heavy); color: var(--text); padding-left: var(--space-1); }
+  .kit-group .kit-reads { margin-top: var(--space-2); }
+  .kit-group .kit-hints--wrap { justify-content: flex-start; margin-top: 0; }
+
+  /* Reminder tags: small, quiet, not buttons */
+  .kit-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin: var(--space-3) 0 var(--space-2); padding: 0; list-style: none; }
+  .kit-tag {
+    padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--key-chip);
+    font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted);
+  }
+
+  /* A result line: label and value on the left, the change word on the right, a small line under */
+  .kit-result {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--space-3); width: 100%;
+    padding: var(--space-4) var(--space-1); border-bottom: 1px solid var(--rule); text-align: left; background: transparent; color: var(--text);
+  }
+  .kit-result:last-of-type { border-bottom: 0; }
+  button.kit-result:active { opacity: 0.7; }
+  .kit-result__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .kit-result__label { font-size: var(--size-16); font-weight: var(--weight-heavy); color: var(--text); }
+  .kit-result__value { font-size: var(--size-14); font-weight: var(--weight-bold); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .kit-result__word { font-size: var(--size-15); font-weight: var(--weight-heavy); color: var(--text); text-align: right; }
+  .kit-result__word.is-quiet { color: var(--text-muted); }
+  .kit-result__note { grid-column: 1 / -1; margin-top: var(--space-1); font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--hint); }
 }
