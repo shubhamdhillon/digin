@@ -1,14 +1,10 @@
 import { useEffect, useState } from 'react'
-import { makePlan, MakePlanError, makeTargets } from '../lib/makePlan'
+import { madeFor, makeError, makePlan, makeTargets } from '../lib/makePlan'
 import type { ReadPlanResult } from '../lib/readPlan'
 import type { Answers } from '../onboarding/answers'
 
 type Set = (p: Partial<Answers>) => void
 interface Go { next: () => void; back: () => void }
-
-/** What the plan was made from. A change to any of these means making it again. */
-export const madeFor = (a: Answers) =>
-  [a.diet, a.myWorkoutDays, a.workoutTypes.join('+'), a.goal, a.experience, a.weight, a.wake, a.sleep, a.workStart, a.workEnd, a.gymTime, a.health.join('+'), a.pace ?? 'steady'].join('|')
 
 /** Every new plan has its pace on record: Steady unless he chose another */
 const paced = (a: Answers): Answers => ({ ...a, pace: a.pace ?? 'steady' })
@@ -31,13 +27,7 @@ function keep(a: Answers, set: Set, r: ReadPlanResult) {
 const LINES = ['Picking your meals', 'Fitting them to your day', 'Planning your week']
 export function PlanMaking({ a, set, go }: { a: Answers; set: Set; go: Go }) {
   const [error, setError] = useState('')
-  const [line, setLine] = useState(0)
   const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const t = setInterval(() => setLine(n => (n + 1) % LINES.length), 1600)
-    return () => clearInterval(t)
-  }, [])
 
   useEffect(() => {
     // Already made from these same answers: carry on
@@ -50,28 +40,41 @@ export function PlanMaking({ a, set, go }: { a: Answers; set: Set; go: Go }) {
       keep(at, set, r)
       go.next()
     }).catch(e => {
-      if (!gone) setError(e instanceof MakePlanError ? e.message : "That didn't work. Try again.")
+      if (!gone) setError(makeError(e))
     })
     return () => { gone = true }
     // Runs once per attempt, with the answers on screen when it starts
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt])
 
+  return <MakingScreen error={error} onRetry={() => { setError(''); setAttempt(n => n + 1) }} onBack={go.back} />
+}
+
+/** The screen while a plan is made: the page picture, "Making your plan" and a line that changes. On an error, the
+    message with Try again and Go back. Setup's making step and the You page's new pace both show it. */
+export function MakingScreen({ error, onRetry, onBack }: { error: string; onRetry: () => void; onBack: () => void }) {
+  // The line under "Making your plan" changes every 1.6 s
+  const [line, setLine] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setLine(n => n + 1), 1600)
+    return () => clearInterval(t)
+  }, [])
   if (error) return (
     <div className="reading">
       <p className="reading__title" role="alert">{error}</p>
-      <button type="button" className="button" style={{ marginTop: 24 }} onClick={() => { setError(''); setAttempt(n => n + 1) }}>Try again</button>
-      <button type="button" className="text-button" onClick={go.back}>Go back</button>
+      <button type="button" className="button" style={{ marginTop: 24 }} onClick={onRetry}>Try again</button>
+      <button type="button" className="text-button" onClick={onBack}>Go back</button>
     </div>
   )
   return (
     <div className="reading" aria-live="polite">
       <PageArt />
       <p className="reading__title">Making your plan</p>
-      <p className="reading__line" key={line}>{LINES[line]}</p>
+      <p className="reading__line" key={line}>{LINES[line % LINES.length]}</p>
     </div>
   )
 }
+
 
 /** Under a made plan: a different set of dishes, same numbers. */
 export function MakeAgain({ a, set }: { a: Answers; set: Set }) {
@@ -85,7 +88,7 @@ export function MakeAgain({ a, set }: { a: Answers; set: Set }) {
         onClick={() => {
           setBusy(true); setError('')
           makePlan(paced(a), tries).then(r => { keep(paced(a), set, r); setTries(n => n + 1) })
-            .catch(e => setError(e instanceof MakePlanError ? e.message : "That didn't work. Try again."))
+            .catch(e => setError(makeError(e)))
             .finally(() => setBusy(false))
         }}>
         {busy ? 'Making a new one' : 'Make a different one'}

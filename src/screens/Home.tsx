@@ -42,10 +42,12 @@ import { addedText, addWater, fixSizes, forgetLast, forgetWaterLast, noteAdd, re
 import { ICON, NAV } from '../today/palette'
 import { YouView } from '../today/YouView'
 import { sameFinishAnswer, withFinish } from '../onboarding/finish'
-import { ConfirmSheet, FinishSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
+import { ConfirmSheet, PaceRemake, PaceSheet, FinishSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
 import {
-  applyAnswers, drift as driftOf, markOf, planMoves, savedToast, saveBeforeSignOut, unsavedCount, type RowId, type SyncMark, type Tile,
+  applyAnswers, drift as driftOf, markOf, paceAnswers, paceConfirmRows, planMoves, samePace, savedToast, saveBeforeSignOut, unsavedCount,
+  type RowId, type SyncMark, type Tile,
 } from '../today/you'
+import type { Pace } from '../onboarding/answers'
 
 type SheetState =
   | { kind: 'meal'; key: string; id: string }
@@ -63,6 +65,8 @@ type SheetState =
   | { kind: 'you-edit'; row: RowId; start?: number; keep?: Partial<Answers> }
   | { kind: 'you-confirm'; row: RowId; patch: Partial<Answers>; start?: number }
   | { kind: 'you-finish'; patch: Partial<Answers> }
+  | { kind: 'you-pace' }
+  | { kind: 'you-pace-confirm'; pace: Pace }
   | { kind: 'you-why'; tile: Tile }
   | { kind: 'feedback' }
   | { kind: 'signout'; n: number }
@@ -162,6 +166,8 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
   const [tab, setTab] = useState<Tab>('today')
   // The You page slides in over the tab it was opened from, and goes back to it
   const [you, setYou] = useState(false)
+  /** A new pace's plan being made, over the You page */
+  const [remaking, setRemaking] = useState<Pace | null>(null)
   const [me, setMe] = useState(() => { try { return localStorage.getItem(NAME(who)) ?? '' } catch { return '' } })
   useEffect(() => {
     supabase?.auth.getSession().then(({ data }) => {
@@ -532,8 +538,8 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
     if (!supabase || navigator.onLine === false) return false
     try {
       const { error } = await supabase.from('feedback').insert({ message: text, app_version: __VERSION__ })
-      if (error) return false
-    } catch { return false }
+      if (error) { console.error('Feedback not sent:', error); return false }
+    } catch (e) { console.error('Feedback not sent:', e); return false }
     close()
     setToast({ id: Date.now(), text: 'Sent. Thank you.' })
     return true
@@ -568,6 +574,11 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
   const continueFinish = (patch: Partial<Answers>) => {
     if (sameFinishAnswer(a, patch)) finishSave(a)
     else setSheet({ kind: 'you-finish', patch })
+  }
+  /** Continue on "Your pace": the same pace changes nothing; a new one asks first, then makes the plan again */
+  const continuePace = (pace: Pace | undefined) => {
+    if (samePace(a, pace)) finishSave(a)
+    else setSheet({ kind: 'you-pace-confirm', pace: pace! })
   }
   /** The answers after a change. A new finish question works the promise out again (pick mode: a new date and goal weight). */
   const nextAnswers = (row: RowId, patch: Partial<Answers>) => {
@@ -673,8 +684,15 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
         return <ConfirmSheet a={a} next={nextAnswers(row, patch)} id={row} onClose={close}
           onUpdate={() => finishSave(nextAnswers(row, patch), start)} onCancel={() => setSheet({ kind: 'you-edit', row, keep: patch, start })} />
       }
+      case 'you-pace':
+        return <PaceSheet a={a} today={today} onClose={close} onContinue={continuePace} />
+      case 'you-pace-confirm': {
+        const next = paceAnswers(a, sheet.pace, today)
+        return <ConfirmSheet a={a} next={next} id="pace" rows={paceConfirmRows(a, next, today)} onClose={close}
+          onUpdate={() => { setRemaking(sheet.pace); close() }} onCancel={close} />
+      }
       case 'you-why':
-        return <WhySheet a={a} tile={sheet.tile} onClose={close} onRow={row => setSheet({ kind: 'you-edit', row })} />
+        return <WhySheet a={a} tile={sheet.tile} onClose={close} onRow={row => setSheet(row === 'pace' ? { kind: 'you-pace' } : { kind: 'you-edit', row })} />
       case 'feedback':
         return <FeedbackSheet onClose={close} onSend={sendFeedback} />
       case 'signout':
@@ -717,10 +735,14 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
       {you && (
         <div className="you-page">
           <YouView a={a} name={me} drift={drift} signingOut={signingOut} onBack={() => setYou(false)}
-            onRow={row => setSheet({ kind: 'you-edit', row })} onTile={tile => setSheet({ kind: 'you-why', tile })}
+            onRow={row => setSheet(row === 'pace' ? { kind: 'you-pace' } : { kind: 'you-edit', row })} onTile={tile => setSheet({ kind: 'you-why', tile })}
             onDrift={kg => setSheet({ kind: 'you-edit', row: 'weight', start: kg })}
             onFeedback={() => setSheet({ kind: 'feedback' })} onSignOut={() => void signOut()} />
         </div>
+      )}
+      {you && remaking && (
+        <PaceRemake a={a} pace={remaking} today={today}
+          onDone={next => { setRemaking(null); finishSave(next) }} onBack={() => setRemaking(null)} />
       )}
 
       <nav className="nav" aria-label="Main">

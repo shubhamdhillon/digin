@@ -354,6 +354,8 @@
   .you-btn:active { opacity: 0.7; }
 
   /* The page: slides in over Today or Journey, the nav hidden under it */
+  /* A new pace's plan being made: the making screen over the whole You page */
+  .you-remake { position: absolute; inset: 0; z-index: 7; display: grid; place-items: center; padding: 0 var(--space-6); background: var(--bg); }
   .you-page {
     position: absolute; inset: 0; z-index: 6; overflow-y: auto; overscroll-behavior: contain; background: var(--bg);
     padding: calc(var(--safe-top) + 12px) 18px calc(32px + env(safe-area-inset-bottom));

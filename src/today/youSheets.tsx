@@ -1,8 +1,11 @@
 /* The You page's sheets: change an answer (with what it changes), why a number is what it is, feedback, and the check before signing out. */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Sheet, SheetHead } from './Sheet'
-import { Chips, FinishLines, MainButton, NumberStep, QuietLine, QuietLink, SecondButton, TypingBar } from './kit'
-import { dateDraft, finishOf, keepText } from '../onboarding/finish'
+import { Chips, FinishLines, MainButton, NumberStep, PaceTiles, QuietLine, QuietLink, SecondButton, TypingBar } from './kit'
+import { dateDraft, finishOf, keepText, paceTiles, pickedPace } from '../onboarding/finish'
+import type { Pace } from '../onboarding/answers'
+import { makeError, makePlan } from '../lib/makePlan'
+import { MakingScreen } from '../components/PlanMake'
 import { setupQuestion } from '../screens/Onboarding'
 import { useVisibleArea } from '../lib/viewport'
 import type { Answers } from '../onboarding/answers'
@@ -10,8 +13,8 @@ import { DAY_NAME, WEEKDAYS, type Weekday } from './plan'
 import { MAX_KG, MIN_KG, readKg } from './weight'
 import { AnswerRow } from './YouView'
 import {
-  confirmLine, confirmRows, kgText, lowestTarget, onlyKeys, ROWS, tileWhy, trainingDays, withTrainingDays,
-  type RowId, type Tile,
+  confirmLine, confirmRows, feedbackError, kgText, lowestTarget, olderPlan, PACE_LINE, paceSheetKind, remakeForPace, onlyKeys, ROWS, tileWhy, trainingDays, withTrainingDays,
+  type Effect, type RowId, type Tile,
 } from './you'
 
 const SHORT: Record<Weekday, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' }
@@ -113,15 +116,68 @@ export function FinishSheet({ a, next, today, onClose, onSave }: {
   )
 }
 
+/** "Your pace": on a plan the app made, the promise and the paces as tiles (a tap changes the lines straight away),
+    then Continue. On an uploaded plan, or when every pace is already on the safe floor, it only shows the promise and why. */
+export function PaceSheet({ a, today, onClose, onContinue }: {
+  a: Answers; today: string; onClose: () => void; onContinue: (pace: Pace | undefined) => void
+}) {
+  const kind = paceSheetKind(a)
+  // An older plan has no pace on record: no tile is picked until he picks one
+  const [pace, setPace] = useState<Pace | undefined>(olderPlan(a) ? undefined : pickedPace(a))
+  if (kind !== 'pick') {
+    const f = finishOf(a, today)
+    return (
+      <Sheet onClose={onClose} label="Your pace">
+        <SheetHead title="Your pace" />
+        {f && <FinishLines f={f} small />}
+        <QuietLine>{PACE_LINE[kind]}</QuietLine>
+      </Sheet>
+    )
+  }
+  const f = finishOf(a, today, pace)
+  return (
+    <Sheet onClose={onClose} label="Your pace">
+      <SheetHead title="Your pace" />
+      {f && <FinishLines f={{ ...f, why: '' }} small />}
+      <PaceTiles tiles={paceTiles(a, today)} picked={pace} onPick={setPace} />
+      <MainButton onClick={() => onContinue(pace)}>Continue</MainButton>
+    </Sheet>
+  )
+}
+
+/** The plan made again at a new pace, over the whole You page: the making screen setup shows. Made, it hands back the
+    new answers; Go back (after an error) leaves everything as it was. */
+export function PaceRemake({ a, pace, today, onDone, onBack }: {
+  a: Answers; pace: Pace; today: string; onDone: (next: Answers) => void; onBack: () => void
+}) {
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let gone = false
+    const wait = new Promise(r => setTimeout(r, 2400))   // long enough to see what is happening
+    Promise.all([remakeForPace(a, pace, today, makePlan), wait])
+      .then(([next]) => { if (!gone) onDone(next) })
+      .catch(e => { if (!gone) setError(makeError(e)) })
+    return () => { gone = true }
+    // Runs once per attempt, with the answers he had when he tapped Update
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt])
+  return (
+    <div className="you-remake">
+      <MakingScreen error={error} onRetry={() => { setError(''); setAttempt(n => n + 1) }} onBack={onBack} />
+    </div>
+  )
+}
+
 /** After Save, when a plan number moves: what moves, old → new. Cancel goes back to the question with his pick kept. */
-export function ConfirmSheet({ a, next, id, onClose, onUpdate, onCancel }: {
-  a: Answers; next: Answers; id: RowId; onClose: () => void; onUpdate: () => void; onCancel: () => void
+export function ConfirmSheet({ a, next, id, rows, onClose, onUpdate, onCancel }: {
+  a: Answers; next: Answers; id: RowId; rows?: Effect[]; onClose: () => void; onUpdate: () => void; onCancel: () => void
 }) {
   return (
     <Sheet onClose={onClose} label="Update your plan?">
       <SheetHead title="Update your plan?" line={confirmLine(next, id)} />
       <section className="you-fx" aria-label="What moves">
-        {confirmRows(a, next).map(r => <p key={r.label} className="you-fx__row"><span>{r.label}</span><b>{r.value}</b></p>)}
+        {(rows ?? confirmRows(a, next)).map(r => <p key={r.label} className="you-fx__row"><span>{r.label}</span><b>{r.value}</b></p>)}
       </section>
       <MainButton onClick={onUpdate}>Update plan</MainButton>
       <SecondButton onClick={onCancel}>Cancel</SecondButton>
@@ -151,21 +207,22 @@ export const FEEDBACK_MAX = 2000
 export function FeedbackSheet({ onClose, onSend }: { onClose: () => void; onSend: (text: string) => Promise<boolean> }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState('')
   const area = useVisibleArea(true)
   const send = async () => {
     if (!text.trim() || busy) return
-    setBusy(true); setFailed(false)
+    setBusy(true); setFailed('')
     const ok = await onSend(text.trim())
     setBusy(false)
-    if (!ok) setFailed(true)
+    // Only offline is it about the internet
+    if (!ok) setFailed(feedbackError(navigator.onLine !== false))
   }
   return (
     <Sheet onClose={onClose} label="Share feedback" area={area}>
       <SheetHead title="Share feedback" line="I read every message myself. Tell me what broke, what confused you, or what you'd change." />
       <TypingBar id="feedback" kind={busy ? 'busy' : 'add'} value={text} placeholder="Write here" label="Your message"
-        onChange={v => { setText(v.slice(0, FEEDBACK_MAX)); setFailed(false) }} onSubmit={() => void send()}
-        note={failed ? "Couldn't send. Check your connection." : undefined} />
+        onChange={v => { setText(v.slice(0, FEEDBACK_MAX)); setFailed('') }} onSubmit={() => void send()}
+        note={failed || undefined} />
     </Sheet>
   )
 }

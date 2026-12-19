@@ -13,12 +13,10 @@ import {
 import { checkPlan, headline } from '../onboarding/planCheck'
 import { bmr, burnOf } from '../onboarding/plan'
 import PlanCheck from '../components/PlanCheck'
-import { CalendarSheet, FinishLines } from '../today/kit'
+import { CalendarSheet, FinishLines, PaceTiles } from '../today/kit'
 import { finishOf, paceOptions, paceTiles, pickedPace } from '../onboarding/finish'
 import { todayKey } from '../today/log'
 
-/* The waist drawing (src/assets/setup/waist.webp). Read this way so the build still works before the file is added. */
-const waistArt = Object.values(import.meta.glob<string>('../assets/setup/waist.webp', { eager: true, import: 'default' }))[0]
 
 /* Setup questions for a journey. One question per screen, answers kept on the phone,
    the progress bar split into four parts: Your goal, Your day, About you, Your plan.
@@ -132,13 +130,7 @@ function PaceStep({ a, set }: { a: Answers; set: (p: Partial<Answers>) => void }
   return (
     <div className="pace-step">
       <FinishLines f={{ ...f, why: '' }} pace />
-      <div className="pace-tiles" role="group" aria-label="Choose your pace">
-        {paceTiles(a, today).map(t => (
-          <button key={t.pace} type="button" className="option-row pace-tile" aria-pressed={picked === t.pace} onClick={() => set({ pace: t.pace })}>
-            <b>{t.name}</b><span>{t.text}</span>
-          </button>
-        ))}
-      </div>
+      <PaceTiles tiles={paceTiles(a, today)} picked={picked} onPick={p => set({ pace: p })} />
     </div>
   )
 }
@@ -178,7 +170,8 @@ const STEPS: Step[] = [
             { value: 'pick', label: 'No, pick one for me', icon: <I name="sparkle" /> },
           ]}
           selected={one(a.dateMode)}
-          onPick={v => set({ dateMode: v })}
+          // "Pick one for me" starts from no date: the app sets the end (12 weeks for building muscle) when it's saved
+          onPick={v => set(v === 'pick' ? { dateMode: v, byDate: undefined } : { dateMode: v })}
         />
         {a.dateMode === 'fixed' && <DateRow value={a.byDate} onPick={d => set({ byDate: d })} />}
       </>
@@ -274,10 +267,7 @@ const STEPS: Step[] = [
     skip: { label: "I don't have a tape", answer: { waistKnown: false } },
     body: (a, set) => (
       <>
-        <figure className="waist-art">
-          {waistArt && <img src={waistArt} alt="" />}
-          <figcaption>Around your belly button</figcaption>
-        </figure>
+        <p className="waist-caption">Around your belly button</p>
         <div className="segmented" role="group" aria-label="Waist unit">
           {(['in', 'cm'] as const).map(u => (
             <button key={u} type="button" aria-pressed={a.waistUnit === u} onClick={() => set({ waistUnit: u, waistKnown: undefined })}>

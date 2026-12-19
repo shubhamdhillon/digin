@@ -5,8 +5,11 @@ import { makeTargets } from '../lib/makePlan'
 import { stampJournal } from './merge'
 import { emptyDay, withDay, type Journal } from './log'
 import {
-  applyAnswers, confirmLine, confirmRows, drift, kgLeft, markOf, planMoves, planNumbers, savedToast, saveBeforeSignOut, unsavedCount, withTrainingDays,
+  applies, applyAnswers, confirmLine, confirmRows, drift, feedbackError, GROUPS, kgLeft, markOf, PACE_LINE, paceAnswers, paceConfirmRows,
+  paceSheetKind, planMoves, planNumbers, remakeForPace, rowValue, samePace, savedToast, saveBeforeSignOut, unsavedCount, withTrainingDays,
 } from './you'
+import type { ReadPlanResult } from '../lib/readPlan'
+import { coachOf, coachOn, entryOf, withPlanEntry, WEEKDAYS } from './plan'
 
 /** A plan the app made, with the numbers it worked out */
 function madePlan(more: Partial<Answers> = {}): Answers {
@@ -162,5 +165,159 @@ describe('unsaved changes before sign-out', () => {
       await vi.advanceTimersByTimeAsync(5000)
       expect(await done).toBe(1)
     } finally { vi.useRealTimers() }
+  })
+})
+
+/* ---------- Pace on the You page ---------- */
+
+describe('a new pace', () => {
+  const TODAY = '2026-12-19'
+  const YESTERDAY = '2026-12-18'
+  const meal = (name: string, kcal: number) =>
+    ({ name, anchor: 'unknown' as const, time: '13:00', items: [`${name} as planned`], calories: [kcal, kcal] as [number, number], estimated: false, soft: false, options: [] })
+  const WEEK = [
+    { day: 'mon' as const, focus: 'Push', rest: false }, { day: 'tue' as const, rest: true }, { day: 'wed' as const, focus: 'Pull', rest: false },
+    { day: 'thu' as const, rest: true }, { day: 'fri' as const, focus: 'Legs', rest: false }, { day: 'sat' as const, rest: true }, { day: 'sun' as const, rest: true },
+  ]
+  /** A made plan for losing fat, the app picking the date, at Steady: its meals, its week, a start and goal weight */
+  const pacedPlan = (more: Partial<Answers> = {}): Answers => {
+    const a = madePlan({
+      dateMode: 'pick', byDate: '2027-04-15', pace: 'steady', startKg: 86, target: 76, myWorkoutDays: 3, waist: 100, height: 175,
+      planDetail: { meals: [meal('Old lunch', 700), meal('Old dinner', 800)], rules: ['old rule'], workout: WEEK },
+      ...more,
+    })
+    return { ...a, planLog: [entryOf(a, '')] }
+  }
+  /** The plan maker, answering with new meals, and a different week, protein and day count that must not be taken */
+  const made: ReadPlanResult = {
+    notAPlan: false, estimated: false, summary: 'Made again',
+    meals: [meal('New lunch', 600), meal('New dinner', 700)], rules: ['new rule'],
+    workout: WEEKDAYS.map(day => ({ day, focus: 'Everything', rest: false })), protein: 999, workoutDays: 7,
+  }
+  const make = vi.fn(async () => made)
+
+  test('makes the plan again, and moves only the calories, the meals and (losing fat, app picking) the finish date', async () => {
+    const a = pacedPlan()
+    const b = await remakeForPace(a, 'hard', TODAY, make)
+    // What moves
+    expect(b.pace).toBe('hard')
+    expect(b.myCalories).toBe(makeTargets({ ...a, pace: 'hard' }).calories)
+    expect(b.myCalories).toBeLessThan(a.myCalories!)
+    expect(b.planDetail!.meals.map(m => m.name)).toEqual(['New lunch', 'New dinner'])
+    expect(b.planDetail!.rules).toEqual(['new rule'])
+    // Sooner than the same plan at Steady would finish
+    expect(b.byDate!).not.toBe(a.byDate)
+    expect(b.byDate! < paceAnswers(a, 'steady', TODAY).byDate!).toBe(true)
+    expect(make).toHaveBeenCalledWith(expect.objectContaining({ pace: 'hard', myCalories: b.myCalories }))
+    // What must not
+    const n0 = planNumbers(a), n1 = planNumbers(b)
+    expect(n1.burn).toBe(n0.burn)
+    expect(n1.protein).toBe(n0.protein)
+    expect(n1.waterMl).toBe(n0.waterMl)
+    expect(n1.workouts).toBe(n0.workouts)
+    expect(b.planDetail!.workout).toEqual(WEEK)
+    expect(b.myProtein).toBe(a.myProtein)
+    expect(b.myWorkoutDays).toBe(a.myWorkoutDays)
+    expect(b.startKg).toBe(86)
+    expect(b.target).toBe(76)
+  })
+
+  test('a fixed date never moves; a muscle goal keeps its end date', async () => {
+    const fixed = pacedPlan({ dateMode: 'fixed', byDate: '2027-03-14' })
+    expect((await remakeForPace(fixed, 'easy', TODAY, make)).byDate).toBe('2027-03-14')
+    const muscle = pacedPlan({ goal: 'muscle', byDate: '2027-03-13', target: 90 })
+    const b = await remakeForPace(muscle, 'easy', TODAY, make)
+    expect(b.byDate).toBe('2027-03-13')
+    expect(b.target).toBe(90)
+  })
+
+  test('every past day keeps its numbers; the new calories count from today', async () => {
+    const a = pacedPlan()
+    const b = withPlanEntry(a, await remakeForPace(a, 'hard', TODAY, make), TODAY)
+    expect(b.planLog!.map(e => e.from)).toEqual(['', TODAY])
+    expect(coachOn(b, coachOf(b), YESTERDAY).target).toBe(coachOf(a).target)
+    expect(coachOn(b, coachOf(b), TODAY).target).toBe(coachOf(b).target)
+    expect(coachOf(b).target).not.toBe(coachOf(a).target)
+  })
+
+  test('the confirm sheet: calories, meals, and the finish', () => {
+    const a = pacedPlan()
+    const pick = paceConfirmRows(a, paceAnswers(a, 'hard', TODAY), TODAY)
+    expect(pick.map(r => r.label)).toEqual(['Daily calories', 'Meals', 'Finish date', 'Goal'])
+    expect(pick[1].value).toBe('Made again to fit')
+    expect(pick[2].value).toMatch(/^(early|mid|late) [A-Z][a-z]+ → (early|mid|late) [A-Z][a-z]+$/)
+    expect(pick[3].value).toMatch(/^Stays \d+ kg$/)
+    const fixed = pacedPlan({ dateMode: 'fixed', byDate: '2027-03-14' })
+    const rows = paceConfirmRows(fixed, paceAnswers(fixed, 'hard', TODAY), TODAY)
+    expect(rows[2].label).toBe('By 14 March')
+    expect(rows[2].value).toMatch(/ → /)
+    expect(rows[2].value).not.toMatch(/[–-]/)
+    expect(confirmLine(paceAnswers(a, 'hard', TODAY), 'pace')).toBe('Your pace changes to Hard. This is what moves from today.')
+  })
+
+  test('replaces calories he set himself', () => {
+    const a = pacedPlan({ myCalories: 2400 })
+    expect(paceAnswers(a, 'easy', TODAY).myCalories).toBe(makeTargets({ ...a, pace: 'easy' }).calories)
+  })
+
+  test('Cancel, or the same pace again, changes nothing', () => {
+    const a = pacedPlan()
+    const before = JSON.stringify(a)
+    expect(samePace(a, 'steady')).toBe(true)
+    expect(samePace(a, undefined)).toBe(true)
+    expect(samePace(a, 'hard')).toBe(false)
+    paceAnswers(a, 'hard', TODAY)
+    paceConfirmRows(a, paceAnswers(a, 'hard', TODAY), TODAY)
+    expect(JSON.stringify(a)).toBe(before)
+  })
+
+  test('a remake that fails keeps the old plan', async () => {
+    const a = pacedPlan()
+    const before = JSON.stringify(a)
+    await expect(remakeForPace(a, 'hard', TODAY, async () => { throw new Error('busy') })).rejects.toThrow('busy')
+    expect(JSON.stringify(a)).toBe(before)
+  })
+})
+
+describe('the Pace row and sheet', () => {
+  test('a made plan shows its pace; an older one with none on record shows "Not set", and any pick is a change', () => {
+    expect(rowValue(madePlan({ pace: 'hard' }), 'pace')).toEqual({ text: 'Hard' })
+    const older = madePlan({ goal: 'muscle' })
+    expect(rowValue(older, 'pace')).toEqual({ text: 'Not set', hint: true })
+    expect(samePace(older, 'steady')).toBe(false)
+  })
+
+  test('an uploaded plan gets the read-only sheet, with its line and no tiles', () => {
+    const up = uploadedPlan({ dateMode: 'pick' })
+    expect(rowValue(up, 'pace')).toEqual({ text: "Your plan's pace" })
+    expect(paceSheetKind(up)).toBe('plan')
+    expect(PACE_LINE.plan).toBe("Your plan's calories set this pace. To change it, upload a new plan with different calories.")
+  })
+
+  test('every pace on the safe floor: read-only, with its own line', () => {
+    const low = madePlan({ sex: 'female', age: 55, height: 150, weight: 52, steps: 'low', myWorkoutDays: 0 })
+    expect(paceSheetKind(low)).toBe('lowest')
+    expect(PACE_LINE.lowest).toBe("Your calories are already at the lowest we'll safely go.")
+    expect(paceSheetKind(madePlan())).toBe('pick')
+  })
+
+  test('hidden for Stay fit and the no-cut health answers', () => {
+    expect(applies(madePlan(), 'pace')).toBe(true)
+    expect(applies(madePlan({ goal: 'steady' }), 'pace')).toBe(false)
+    expect(applies(madePlan({ health: ['pregnant'] }), 'pace')).toBe(false)
+    expect(GROUPS[0].rows).toEqual(['goal', 'target', 'pace', 'date'])
+  })
+
+  test('a new goal that doesn\'t offer his pace resets it to Steady', () => {
+    expect(applyAnswers(madePlan({ pace: 'hard' }), { goal: 'muscle' }).pace).toBe('steady')
+    expect(applyAnswers(madePlan({ pace: 'easy' }), { goal: 'recomp' }).pace).toBe('easy')
+    expect(applyAnswers(madePlan({ pace: 'hard' }), { weight: 80 }).pace).toBe('hard')
+  })
+})
+
+describe('feedback', () => {
+  test('only offline is it about the internet', () => {
+    expect(feedbackError(false)).toBe("Couldn't send. Check your internet.")
+    expect(feedbackError(true)).toBe("Couldn't send. Try again in a minute.")
   })
 })
