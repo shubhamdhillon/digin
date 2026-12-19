@@ -275,7 +275,6 @@
   }
   .kit-hold.is-holding .kit-hold__fill { width: 100%; transition: width 1500ms linear; }
   .kit-hold__label { position: relative; }
-  .kit-hold__hint { min-height: 1.4em; margin: var(--space-1) 0 0; text-align: center; font-size: var(--size-13); font-weight: var(--weight-bold); color: var(--text-muted); }
   /* "Download a copy first": a quiet button at least 48px tall, 12px above it */
   .kit-link--tall { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 48px; margin-top: var(--space-3); }
   .kit-link--tall svg { width: 20px; height: 20px; flex: none; }

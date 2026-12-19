@@ -296,7 +296,7 @@ export function MainButton({ onClick, disabled, danger, children }: { onClick: (
 
 /**
  * The danger button that has to be held (Delete account): 1.5 s fills it from the left, then onDone. Letting go early
- * empties it, does nothing, and shows "Keep holding." under it for 2 seconds. Enter or Space held works the same.
+ * empties it and does nothing: a quick tap or a quick Enter does nothing at all. Enter or Space held works the same.
  * Activated with no press or key held first (how a screen reader activates it): onConfirm, to ask in another way.
  * Give it a new key to use it again after onDone.
  */
@@ -304,39 +304,28 @@ export function HoldButton({ onDone, onConfirm, disabled, children }: {
   onDone: () => void; onConfirm: () => void; disabled?: boolean; children: ReactNode
 }) {
   const [holding, setHolding] = useState(false)
-  const [hint, setHint] = useState(false)
   const done = useRef(onDone)
   done.current = onDone
   const hold = useMemo(() => createHold(() => { setHolding(false); done.current() }), [])
   const pressed = useRef(false)
-  const hintTimer = useRef<number | undefined>(undefined)
-  useEffect(() => () => { hold.release(); window.clearTimeout(hintTimer.current) }, [hold])
+  useEffect(() => () => { hold.release() }, [hold])
   const down = () => { if (disabled) return; pressed.current = true; setHolding(true); hold.press() }
-  const up = () => {
-    setHolding(false)
-    if (!hold.release()) return
-    setHint(true)
-    window.clearTimeout(hintTimer.current)
-    hintTimer.current = window.setTimeout(() => setHint(false), 2000)
-  }
+  const up = () => { setHolding(false); hold.release() }
   const isKey = (k: string) => k === 'Enter' || k === ' '
   return (
-    <>
-      <button type="button" className={`sheet-btn sheet-btn--main sheet-btn--danger kit-hold${holding ? ' is-holding' : ''}`} disabled={disabled}
-        onPointerDown={down} onPointerUp={up} onPointerLeave={up} onPointerCancel={up}
-        onContextMenu={ev => ev.preventDefault()}
-        onKeyDown={ev => { if (isKey(ev.key)) { ev.preventDefault(); if (!ev.repeat) down() } }}
-        onKeyUp={ev => { if (isKey(ev.key)) { ev.preventDefault(); up(); pressed.current = false } }}
-        onClick={() => {
-          // After a press or a key, the hold decides. A click with neither before it is a screen reader's activation.
-          if (pressed.current) { pressed.current = false; return }
-          onConfirm()
-        }}>
-        <span className="kit-hold__fill" aria-hidden="true" />
-        <span className="kit-hold__label">{children}</span>
-      </button>
-      <p className="kit-hold__hint" aria-live="polite">{hint ? 'Keep holding.' : ''}</p>
-    </>
+    <button type="button" className={`sheet-btn sheet-btn--main sheet-btn--danger kit-hold${holding ? ' is-holding' : ''}`} disabled={disabled}
+      onPointerDown={down} onPointerUp={up} onPointerLeave={up} onPointerCancel={up}
+      onContextMenu={ev => ev.preventDefault()}
+      onKeyDown={ev => { if (isKey(ev.key)) { ev.preventDefault(); if (!ev.repeat) down() } }}
+      onKeyUp={ev => { if (isKey(ev.key)) { ev.preventDefault(); up(); pressed.current = false } }}
+      onClick={() => {
+        // After a press or a key, the hold decides. A click with neither before it is a screen reader's activation.
+        if (pressed.current) { pressed.current = false; return }
+        onConfirm()
+      }}>
+      <span className="kit-hold__fill" aria-hidden="true" />
+      <span className="kit-hold__label">{children}</span>
+    </button>
   )
 }
 

@@ -14,7 +14,7 @@ const browser: Timers = { set: (fn, ms) => window.setTimeout(fn, ms), clear: id 
 export interface Hold {
   /** A finger or a key goes down */
   press: () => void
-  /** It comes up. True when it came up before the hold was done (a quick tap: "Keep holding.") */
+  /** It comes up. True when it came up before the hold was done (letting go early: nothing happens) */
   release: () => boolean
   /** Whether the hold went all the way */
   done: () => boolean

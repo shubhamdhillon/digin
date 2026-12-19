@@ -6,7 +6,7 @@ beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
 describe('hold to delete', () => {
-  test('letting go early does nothing, and says so (a quick tap)', () => {
+  test('letting go early does nothing (a quick tap)', () => {
     const done = vi.fn()
     const h = createHold(done, HOLD_MS, timers)
     h.press()
@@ -24,7 +24,7 @@ describe('hold to delete', () => {
     expect(done).toHaveBeenCalledOnce()
     h.press()                                   // a key repeating, or a second press
     vi.advanceTimersByTime(HOLD_MS * 3)
-    expect(h.release()).toBe(false)             // not early: no "Keep holding."
+    expect(h.release()).toBe(false)             // not early: already done
     expect(done).toHaveBeenCalledOnce()
     expect(h.done()).toBe(true)
   })
