@@ -118,6 +118,8 @@ export interface Journal {
   checks?: Record<string, TapeCheck>
   /** Kept once for every tape check: which arm, and the two lifts (or that he doesn't lift) */
   tape?: TapeSettings
+  /** When he last started over (ms). A copy from an earlier era is dropped whole when merged (merge.ts). Missing: 0. */
+  era?: number
 }
 
 /** One measured part of a tape check. Lengths in cm, like answers.waist. */
@@ -183,15 +185,30 @@ export function loadJournal(who: string, now = new Date()): Journal {
       if (j && j.start && j.days) return j
     }
   } catch { /* start fresh */ }
-  // Joining after noon makes today a practice day. Scoring starts tomorrow.
-  const today = todayKey(now)
-  const start = minutesNow(now) >= 12 * 60 ? addDays(today, 1) : today
-  const j: Journal = { start, joined: today, days: {} }
+  const j = freshJournal(now)
   saveJournal(who, j)
   return j
 }
 
+/** A new, empty log. Joining (or starting over) after noon makes today a practice day: scoring starts tomorrow. */
+export function freshJournal(now = new Date(), era?: number): Journal {
+  const today = todayKey(now)
+  const start = minutesNow(now) >= 12 * 60 ? addDays(today, 1) : today
+  const j: Journal = { start, joined: today, days: {} }
+  if (era) j.era = era
+  return j
+}
+
 /** Signing out: this person's log leaves the phone (the account keeps it) */
+/** The log on this phone, without making one when there's none */
+export function peekJournal(who: string): Journal | null {
+  try {
+    const raw = localStorage.getItem(KEY(who))
+    const j = raw ? JSON.parse(raw) as Journal : null
+    return j && j.start && j.days ? j : null
+  } catch { return null }
+}
+
 export function forgetJournal(who: string): void {
   try { localStorage.removeItem(KEY(who)) } catch { /* ignore */ }
 }

@@ -11,7 +11,16 @@ import { useVisibleArea } from '../lib/viewport'
 import type { Answers } from '../onboarding/answers'
 import { DAY_NAME, WEEKDAYS, type Weekday } from './plan'
 import { MAX_KG, MIN_KG, readKg } from './weight'
-import { AnswerRow } from './YouView'
+import { AnswerRow, Line } from './YouView'
+import { HoldButton, IconLine, InfoTiles, QuietList } from './kit'
+import { useOnline } from './kitHooks'
+import iPlan from '@phosphor-icons/core/assets/regular/file-text.svg?raw'
+import iDays from '@phosphor-icons/core/assets/regular/squares-four.svg?raw'
+import iScale from '@phosphor-icons/core/assets/regular/scales.svg?raw'
+import iTape from '@phosphor-icons/core/assets/regular/ruler.svg?raw'
+import iFood from '@phosphor-icons/core/assets/regular/fork-knife.svg?raw'
+import iPerson from '@phosphor-icons/core/assets/regular/user.svg?raw'
+import iDownload from '@phosphor-icons/core/assets/regular/download-simple.svg?raw'
 import {
   confirmLine, confirmRows, feedbackError, kgText, lowestTarget, olderPlan, PACE_LINE, paceSheetKind, remakeFor, onlyKeys, ROWS, tileWhy, trainingDays, withTrainingDays,
   type Effect, type RowId, type Tile,
@@ -234,6 +243,91 @@ export function SignOutSheet({ n, onClose, onSignOut }: { n: number; onClose: ()
       <SheetHead title="Not everything has saved yet" line={`${what} still only on this phone. Sign out now and they are lost. Stay online for a moment and they will save.`} />
       <MainButton onClick={onClose}>Stay signed in</MainButton>
       <SecondButton onClick={onSignOut}>Sign out anyway</SecondButton>
+    </Sheet>
+  )
+}
+
+/* ---------- Start over and Delete account ---------- */
+
+const icon = (raw: string) => <Line raw={raw} />
+const OFFLINE = 'Needs a connection.'
+
+/** Under the buttons: what went wrong, or that it needs a connection */
+function Under({ online, error }: { online: boolean; error: string }) {
+  const text = error || (online ? '' : OFFLINE)
+  return text ? <QuietLine>{text}</QuietLine> : null
+}
+
+/** Start over: everything is erased, then setup again from the first question. He stays signed in. */
+export function StartOverSheet({ onClose, onErase, onDownload }: {
+  onClose: () => void
+  /** Resolves with an error line when it failed (nothing was erased), or nothing when it worked */
+  onErase: () => Promise<string | null>
+  onDownload: () => void
+}) {
+  const online = useOnline()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return (
+    <Sheet onClose={onClose} label="Start over?">
+      <SheetHead title="Start over?" line="All of this is erased. Then you set up your plan again, from the first question." />
+      <QuietList items={[
+        { icon: icon(iPlan), text: 'Your plan' },
+        { icon: icon(iDays), text: 'Every day you logged' },
+        { icon: icon(iScale), text: 'Weigh-ins' },
+        { icon: icon(iTape), text: 'Tape checks' },
+        { icon: icon(iFood), text: 'Foods you typed' },
+      ]} />
+      <IconLine icon={icon(iPerson)}>You stay signed in.</IconLine>
+      <MainButton danger disabled={!online || busy} onClick={() => {
+        setBusy(true); setError('')
+        void onErase().then(e => { if (e) { setError(e); setBusy(false) } })
+      }}>Erase and start over</MainButton>
+      <SecondButton onClick={onClose}>Cancel</SecondButton>
+      <Under online={online} error={error} />
+      <QuietLink tall icon={icon(iDownload)} onClick={onDownload}>Download a copy first</QuietLink>
+    </Sheet>
+  )
+}
+
+/** Delete account: held for 1.5 s. A screen reader's activation asks again in words instead. */
+export function DeleteSheet({ onClose, onDelete, onDownload }: {
+  onClose: () => void
+  onDelete: () => Promise<string | null>
+  onDownload: () => void
+}) {
+  const online = useOnline()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [tries, setTries] = useState(0)
+  const go = () => {
+    setBusy(true); setError('')
+    void onDelete().then(e => { if (e) { setError(e); setBusy(false); setAsking(false); setTries(n => n + 1) } })
+  }
+  return (
+    <Sheet onClose={onClose} label="Delete your account?">
+      <SheetHead title="Delete your account?" line="All of this goes, with any feedback you sent, on every device. It can't be undone." />
+      <InfoTiles items={[
+        { icon: icon(iPerson), text: 'Account' },
+        { icon: icon(iPlan), text: 'Plan' },
+        { icon: icon(iDays), text: 'Days' },
+        { icon: icon(iScale), text: 'Weight' },
+        { icon: icon(iTape), text: 'Tape' },
+      ]} />
+      {asking ? (
+        <>
+          <MainButton danger disabled={!online || busy} onClick={go}>Delete my account</MainButton>
+          <SecondButton onClick={() => setAsking(false)}>Keep my account</SecondButton>
+        </>
+      ) : (
+        <>
+          <HoldButton key={tries} disabled={!online || busy} onDone={go} onConfirm={() => setAsking(true)}>Hold to delete</HoldButton>
+          <SecondButton onClick={onClose}>Keep my account</SecondButton>
+        </>
+      )}
+      <Under online={online} error={error} />
+      <QuietLink tall icon={icon(iDownload)} onClick={onDownload}>Download a copy first</QuietLink>
     </Sheet>
   )
 }

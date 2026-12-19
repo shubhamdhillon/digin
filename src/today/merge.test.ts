@@ -95,3 +95,55 @@ describe('a meal\'s rows on two devices', () => {
     expect(merged.itemKcal?.salad.kcal).toBe(40)
   })
 })
+
+/* Starting over gives the log a new era: a copy from an older era never adds anything back */
+describe('eras', () => {
+  const old = (): Journal => {
+    const j = base()
+    j.start = '2026-11-01'
+    j.joined = '2026-11-01'
+    j.days['2026-11-20'] = { ...emptyDay(), t: 5 } as Journal['days'][string]
+    j.weights = { '2026-11-20': { kg: 90, t: 5 } }
+    j.checks = { '2026-11-02': { waist: { readings: [90, 90], value: 90, day: '2026-11-02', t: 5 } as never } }
+    j.foods = { 'chai': { words: 'chai', kcal: 90 } }
+    return j
+  }
+  const fresh = (): Journal => ({ start: '2026-12-20', joined: '2026-12-19', days: {}, era: 1000 })
+  const empty = (j: Journal) => {
+    expect(j.era).toBe(1000)
+    expect(j.start).toBe('2026-12-20')
+    expect(j.joined).toBe('2026-12-19')
+    expect(j.days).toEqual({})
+    expect(j.weights).toBeUndefined()
+    expect(j.checks).toBeUndefined()
+    expect(j.foods).toBeUndefined()
+  }
+  test('the newer era wins whole, from either side', () => {
+    empty(mergeJournal(fresh(), old()))
+    empty(mergeJournal(old(), fresh()))
+  })
+  test('in either order, and again after merging', () => {
+    empty(mergeJournal(mergeJournal(fresh(), old()), old()))
+    empty(mergeJournal(old(), mergeJournal(old(), fresh())))
+  })
+  test('an older era set explicitly loses too', () => {
+    empty(mergeJournal({ ...old(), era: 500 }, fresh()))
+    empty(mergeJournal(fresh(), { ...old(), era: 500 }))
+  })
+  test('the same era merges as before and keeps its era', () => {
+    const a = { ...fresh(), weights: { '2026-12-21': { kg: 88, t: 1 } } }
+    const b = { ...fresh(), foods: { chai: { words: 'chai', kcal: 90 } } }
+    const m = mergeJournal(a, b)
+    expect(m.era).toBe(1000)
+    expect(m.weights?.['2026-12-21'].kg).toBe(88)
+    expect(m.foods?.chai.kcal).toBe(90)
+  })
+  test('stamping keeps the era', () => {
+    expect(stampJournal(fresh(), { ...fresh(), weights: { '2026-12-21': { kg: 88 } } }).era).toBe(1000)
+  })
+  test('logs from before eras (none set) still merge with each other', () => {
+    const m = mergeJournal(base(), { ...base(), weights: { '2026-12-02': { kg: 80, t: 1 } } })
+    expect(m.weights?.['2026-12-02'].kg).toBe(80)
+    expect(m.era).toBeUndefined()
+  })
+})

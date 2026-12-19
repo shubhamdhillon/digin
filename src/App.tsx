@@ -85,14 +85,25 @@ export default function App() {
   const [under, setUnder] = useState(false)
   const splashLeaving = useCallback((welcomeNext: boolean) => { if (welcomeNext) setUnder(true) }, [])
 
-  /** Signed out from the You page: Home has already cleared his things from the phone */
-  function signedOut() {
+  /** Signed out from the You page, or the account deleted: Home has already cleared his things from the phone.
+      notice: a one-time line on Welcome ("Your account is deleted.") */
+  function signedOut(notice?: string) {
     try { localStorage.removeItem(SIGNED_IN) } catch { /* ignore */ }
     setSignedInAs(null)
     setEmail('')
     setAnswers(loadAnswers().answers)
+    setNotice(notice ?? '')
     setScreen('welcome')
   }
+  /** He started over: setup again from the first question, with the default answers. Still signed in. */
+  const [restart, setRestart] = useState(0)
+  function startedOver() {
+    setAnswers(loadAnswers().answers)
+    setEditing(null)
+    setRestart(n => n + 1)
+    setScreen('setup')
+  }
+  const [notice, setNotice] = useState('')
 
   function start() {
     setScreen('setup')
@@ -132,10 +143,10 @@ export default function App() {
   const app = (
     <div className="app" data-ground="charcoal" ref={appRef}>
       <StickerDefs />
-      {(screen === 'welcome' || (screen === 'splash' && under)) && <Welcome onStart={start} onSignIn={signIn} />}
+      {(screen === 'welcome' || (screen === 'splash' && under)) && <Welcome notice={notice} onStart={() => { setNotice(''); start() }} onSignIn={() => { setNotice(''); signIn() }} />}
       {screen === 'splash' && <Splash onDone={afterSplash} onLeave={splashLeaving} toWelcome={toWelcome} />}
       {screen === 'setup' && (
-        <Onboarding key={editing ?? 'all'} only={editing ?? undefined} onExit={() => setScreen('welcome')} onDone={a => { setAnswers(prev => ({ ...a, container: prev.container ?? a.container })); setEditing(null); setScreen('plan') }} />
+        <Onboarding key={`${editing ?? 'all'}-${restart}`} only={editing ?? undefined} onExit={() => setScreen(signedInAs ? 'in' : 'welcome')} onDone={a => { setAnswers(prev => ({ ...a, container: prev.container ?? a.container })); setEditing(null); setScreen('plan') }} />
       )}
       {screen === 'plan' && (
         <PlanReveal answers={answers} onBack={() => setScreen('setup')} onEdit={() => { setEditing('plan-result'); setScreen('setup') }} onSave={onSave}
@@ -149,7 +160,7 @@ export default function App() {
       {screen === 'code' && <Code email={email} onBack={() => setScreen('email')} onVerified={verified} />}
       {screen === 'in' && (
         <>
-          <Home who={signedInAs ?? email} onSetUp={() => setScreen('setup')} onSignOut={signedOut} />
+          <Home who={signedInAs ?? email} onSetUp={() => setScreen('setup')} onStartedOver={startedOver} onSignOut={signedOut} />
           {saveError && <p className="field-note field-note--error" style={{ position: 'absolute', bottom: 90, left: 22, right: 22 }}>{saveError}</p>}
         </>
       )}

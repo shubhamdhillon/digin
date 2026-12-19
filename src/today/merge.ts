@@ -15,6 +15,8 @@
     A day's size for its old counts is written once; if two devices wrote different ones, the smaller wins.
   - Anything removed stays removed, unless it was changed again after the removal.
   - "Not now" answers are kept from both. The earliest start date wins.
+  - Starting over gives the log a new era. Two copies from different eras are never mixed: the newer era's copy is
+    kept whole and the older one dropped, so a device still holding the old log can't bring any of it back.
 */
 import { emptyDay, type DayLog, type Journal, type KnownFood, type MealItem, type MealLog, type TapeCheck, type TapeSettings } from './log'
 
@@ -266,6 +268,8 @@ const isJournal = (j: unknown): j is Journal =>
 /** This device's copy combined with another (the account's). Never loses either side's entries. */
 export function mergeJournal(mine: Journal, theirs: unknown): Journal {
   if (!isJournal(theirs)) return mine
+  const eraA = mine.era ?? 0, eraB = theirs.era ?? 0
+  if (eraA !== eraB) return eraA > eraB ? mine : theirs
   const days: Journal['days'] = {}
   for (const key of new Set([...Object.keys(mine.days), ...Object.keys(theirs.days)])) {
     const a = mine.days[key]
@@ -274,6 +278,7 @@ export function mergeJournal(mine: Journal, theirs: unknown): Journal {
   }
   const first = (x: string, y?: string) => (y && y < x ? y : x)
   const out: Journal = { start: first(mine.start, theirs.start), joined: first(mine.joined, theirs.joined), days }
+  if (eraA) out.era = eraA
   const kept: NonNullable<Journal['itemKcal']> = {}
   for (const k of new Set([...Object.keys(mine.itemKcal ?? {}), ...Object.keys(theirs.itemKcal ?? {})])) {
     const v = pick(mine.itemKcal?.[k], theirs.itemKcal?.[k], undefined)

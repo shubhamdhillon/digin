@@ -18,7 +18,7 @@ const THINGS = [
 /* The splash takes this long to clear enough to see through */
 const REVEAL = 260
 
-export default function Welcome({ onStart, onSignIn }: { onStart: () => void; onSignIn: () => void }) {
+export default function Welcome({ notice, onStart, onSignIn }: { notice?: string; onStart: () => void; onSignIn: () => void }) {
   const [mood, setMood] = useState<Mood>('locked')
   const [look, setLook] = useState<Look>('ahead')
   const [settled, setSettled] = useState(false)
@@ -72,6 +72,7 @@ export default function Welcome({ onStart, onSignIn }: { onStart: () => void; on
       <div className="welcome__footer">
         <h1 className="welcome__title">Give your goal a finish date</h1>
         <p className="welcome__sub">Your food and training, planned and kept</p>
+        {notice && <p className="welcome__notice" role="status">{notice}</p>}
         <button className="button" onClick={onStart}>Start my journey</button>
         <button className="button button--quiet welcome__second" onClick={onSignIn}>I already have an account</button>
         <p className="welcome__legal"><a href="/privacy">Privacy</a><span aria-hidden="true"> · </span><a href="/terms">Terms</a></p>

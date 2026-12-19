@@ -6,10 +6,13 @@
   - FinishLines: the finish promise, the same in setup and on the You page.
   - MainButton and QuietLink: one filled button per sheet; every other choice is a quiet text link.
   - ReadingField, Readings, Tags, LineField, ResultRow: the tape check's typed readings, reminders, names and result.
+  - HoldButton, QuietList, InfoTiles, IconLine: Start over and Delete account. A danger button's way out is a filled
+    SecondButton, not a quiet link.
   The behaviour behind them (useOnline, useTapAway, useRemoved, withRemoved) is in kitHooks.tsx.
   Styles in styles/components/kit.css.
 */
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createHold } from '../lib/hold'
 import flag from '../assets/welcome/flag.webp'
 import type { Finish, PaceTile } from '../onboarding/finish'
 import type { Pace } from '../onboarding/answers'
@@ -286,9 +289,44 @@ export function TypingBar({ id, kind, value, placeholder, label, onChange, onSub
 
 /* ---------- Buttons ---------- */
 
-/** The one filled button on a sheet */
-export function MainButton({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
-  return <button className="sheet-btn sheet-btn--main" disabled={disabled} onClick={onClick}>{children}</button>
+/** The one filled button on a sheet. danger: erasing or deleting for good (Start over), in the danger colour. */
+export function MainButton({ onClick, disabled, danger, children }: { onClick: () => void; disabled?: boolean; danger?: boolean; children: ReactNode }) {
+  return <button className={`sheet-btn sheet-btn--main${danger ? ' sheet-btn--danger' : ''}`} disabled={disabled} onClick={onClick}>{children}</button>
+}
+
+/**
+ * The danger button that has to be held (Delete account): 1.5 s fills it from the left, then onDone. Letting go early
+ * empties it and does nothing: a quick tap or a quick Enter does nothing at all. Enter or Space held works the same.
+ * Activated with no press or key held first (how a screen reader activates it): onConfirm, to ask in another way.
+ * Give it a new key to use it again after onDone.
+ */
+export function HoldButton({ onDone, onConfirm, disabled, children }: {
+  onDone: () => void; onConfirm: () => void; disabled?: boolean; children: ReactNode
+}) {
+  const [holding, setHolding] = useState(false)
+  const done = useRef(onDone)
+  done.current = onDone
+  const hold = useMemo(() => createHold(() => { setHolding(false); done.current() }), [])
+  const pressed = useRef(false)
+  useEffect(() => () => { hold.release() }, [hold])
+  const down = () => { if (disabled) return; pressed.current = true; setHolding(true); hold.press() }
+  const up = () => { setHolding(false); hold.release() }
+  const isKey = (k: string) => k === 'Enter' || k === ' '
+  return (
+    <button type="button" className={`sheet-btn sheet-btn--main sheet-btn--danger kit-hold${holding ? ' is-holding' : ''}`} disabled={disabled}
+      onPointerDown={down} onPointerUp={up} onPointerLeave={up} onPointerCancel={up}
+      onContextMenu={ev => ev.preventDefault()}
+      onKeyDown={ev => { if (isKey(ev.key)) { ev.preventDefault(); if (!ev.repeat) down() } }}
+      onKeyUp={ev => { if (isKey(ev.key)) { ev.preventDefault(); up(); pressed.current = false } }}
+      onClick={() => {
+        // After a press or a key, the hold decides. A click with neither before it is a screen reader's activation.
+        if (pressed.current) { pressed.current = false; return }
+        onConfirm()
+      }}>
+      <span className="kit-hold__fill" aria-hidden="true" />
+      <span className="kit-hold__label">{children}</span>
+    </button>
+  )
 }
 
 /** The other real answer, in a soft fill. At most one per sheet. */
@@ -296,9 +334,24 @@ export function SecondButton({ onClick, children }: { onClick: () => void; child
   return <button className="sheet-btn sheet-btn--second" onClick={onClick}>{children}</button>
 }
 
-/** A way out (Change it, Cancel, Not now): a quiet text link */
-export function QuietLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return <button className="kit-link" onClick={onClick}>{children}</button>
+/** A way out (Change it, Cancel, Not now): a quiet text link. icon and tall: "Download a copy first", at least 48px. */
+export function QuietLink({ onClick, icon, tall, children }: { onClick: () => void; icon?: ReactNode; tall?: boolean; children: ReactNode }) {
+  return <button className={`kit-link${tall ? ' kit-link--tall' : ''}`} onClick={onClick}>{icon}{children}</button>
+}
+
+/** What goes, as a plain list in one quiet block: an icon and the words, nothing to tap */
+export function QuietList({ items }: { items: { icon: ReactNode; text: string }[] }) {
+  return <ul className="kit-qlist">{items.map(x => <li key={x.text}>{x.icon}<span>{x.text}</span></li>)}</ul>
+}
+
+/** A row of small tiles, an icon over a word each, nothing to tap */
+export function InfoTiles({ items }: { items: { icon: ReactNode; text: string }[] }) {
+  return <ul className="kit-tiles">{items.map(x => <li key={x.text}>{x.icon}<span>{x.text}</span></li>)}</ul>
+}
+
+/** One quiet line with an icon before it ("You stay signed in.") */
+export function IconLine({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return <p className="kit-iconline">{icon}<span>{children}</span></p>
 }
 
 /** A quiet line of text on the sheet */
