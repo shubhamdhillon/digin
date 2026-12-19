@@ -8,7 +8,7 @@ interface Go { next: () => void; back: () => void }
 
 /** What the plan was made from. A change to any of these means making it again. */
 export const madeFor = (a: Answers) =>
-  [a.diet, a.myWorkoutDays, a.workoutTypes.join('+'), a.goal, a.experience, a.weight, a.wake, a.sleep, a.workStart, a.workEnd, a.gymTime, a.health.join('+')].join('|')
+  [a.diet, a.myWorkoutDays, a.workoutTypes.join('+'), a.goal, a.experience, a.weight, a.wake, a.sleep, a.workStart, a.workEnd, a.gymTime, a.health.join('+'), a.pace ?? 'steady'].join('|')
 
 /** Saves a made plan the same way an uploaded one is saved, so every screen after treats them alike. */
 function keep(a: Answers, set: Set, r: ReadPlanResult) {

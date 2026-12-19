@@ -6,11 +6,13 @@ import { buildPlan, burnOf, fmtLitres } from '../onboarding/plan'
 import { lowestHealthy, type Answers, type Goal, type Steps, type Workday } from '../onboarding/answers'
 import { madeAnswers, makeTargets } from '../lib/makePlan'
 import { fmtTime, workoutWeek, WEEKDAYS, DAY_NAME, type Weekday } from './plan'
-import type { Journal } from './log'
+import { todayKey, type Journal } from './log'
+import { whenText } from '../onboarding/finish'
 
 /** The app's version, "0.12", from package.json */
 export const VERSION = __VERSION__.split('.').slice(0, 2).join('.')
 
+const capFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const fmt = (n: number) => Math.round(n).toLocaleString('en-IN')
 const round = (n: number, to: number) => Math.round(n / to) * to
 /** "82" or "82.4": kilos to one decimal, no trailing ".0" */
@@ -122,7 +124,7 @@ export interface RowDef { id: RowId; label: string; keys: (keyof Answers)[]; set
 export const ROWS: Record<RowId, RowDef> = {
   goal: { id: 'goal', label: 'Goal', keys: ['goal'], setup: 'goal' },
   target: { id: 'target', label: 'Goal weight', keys: ['target'] },
-  date: { id: 'date', label: 'Finish date', keys: ['byDate'], setup: 'date' },
+  date: { id: 'date', label: 'Finish date', keys: ['byDate', 'dateMode'], setup: 'date' },
   weight: { id: 'weight', label: 'Weight', keys: ['weight'] },
   height: { id: 'height', label: 'Height', keys: ['height'] },
   age: { id: 'age', label: 'Age', keys: ['age'] },
@@ -147,7 +149,7 @@ export const GROUPS: { title: string; rows: RowId[] }[] = [
 /** Whether a row's answer means anything for him */
 export function applies(a: Answers, id: RowId): boolean {
   if (id === 'target') return a.goal === 'lose' || a.goal === 'muscle'
-  if (id === 'date') return !!a.byDate
+  if (id === 'date') return !!a.goal && a.goal !== 'steady' && a.goal !== 'better'
   if (id === 'place') return made(a)
   return true
 }
@@ -169,7 +171,10 @@ export function rowValue(a: Answers, id: RowId): { text: string; hint?: boolean 
   switch (id) {
     case 'goal': return { text: a.goal ? GOAL[a.goal] : 'Not set', hint: !a.goal }
     case 'target': return a.target === undefined ? { text: 'Not set', hint: true } : { text: `${kgText(a.target)} kg` }
-    case 'date': return { text: a.byDate ? dayText(a.byDate) : 'Not set', hint: !a.byDate }
+    // His own date to the day; one the app picked, as it was promised ("Mid March")
+    case 'date': return a.byDate
+      ? { text: a.dateMode === 'pick' ? capFirst(whenText(a.byDate, todayKey(), false)) : dayText(a.byDate) }
+      : { text: 'Not set', hint: true }
     case 'weight': return { text: `${kgText(a.weight)} kg` }
     case 'height': return { text: a.heightUnit === 'ft' ? feet(a.height) : `${a.height} cm` }
     case 'age': return { text: String(a.age) }

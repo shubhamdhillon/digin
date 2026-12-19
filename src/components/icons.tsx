@@ -27,6 +27,7 @@ import houseLine from '@phosphor-icons/core/assets/fill/house-line-fill.svg?raw'
 import leaf from '@phosphor-icons/core/assets/fill/leaf-fill.svg?raw'
 import magicWand from '@phosphor-icons/core/assets/fill/magic-wand-fill.svg?raw'
 import moped from '@phosphor-icons/core/assets/fill/moped-fill.svg?raw'
+import sparkle from '@phosphor-icons/core/assets/fill/sparkle-fill.svg?raw'
 import officeChair from '@phosphor-icons/core/assets/fill/office-chair-fill.svg?raw'
 import personSimpleRun from '@phosphor-icons/core/assets/fill/person-simple-run-fill.svg?raw'
 import personSimpleTaiChi from '@phosphor-icons/core/assets/fill/person-simple-tai-chi-fill.svg?raw'
@@ -67,6 +68,7 @@ const svgs = {
   'leaf': leaf,
   'magic-wand': magicWand,
   'moped': moped,
+  'sparkle': sparkle,
   'office-chair': officeChair,
   'person-simple-run': personSimpleRun,
   'person-simple-tai-chi': personSimpleTaiChi,
@@ -88,7 +90,7 @@ const inner = (raw: string) => raw.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s
     screen (a leaf is green, a carrot is orange, a full battery is green).
     Icons with no colour of their own follow the list order set in CSS. */
 const tone: Partial<Record<IconName, string>> = {
-  'bowl-food': 'coral', 'fish': 'coral', 'battery-empty': 'coral',
+  'bowl-food': 'coral', 'fish': 'coral', 'battery-empty': 'coral', 'sparkle': 'coral',
   'carrot': 'orange', 'flame': 'orange',
   'egg': 'amber', 'office-chair': 'amber', 'magic-wand': 'amber', 'battery-low': 'amber', 'calendar-check': 'amber',
   'leaf': 'green', 'person-simple-run': 'green', 'battery-medium': 'green', 'battery-full': 'green', 'soccer-ball': 'green',

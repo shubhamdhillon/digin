@@ -13,6 +13,13 @@ import {
 import { checkPlan, headline } from '../onboarding/planCheck'
 import { bmr, burnOf } from '../onboarding/plan'
 import PlanCheck from '../components/PlanCheck'
+import flag from '../assets/welcome/flag.webp'
+import { finishOf, type Finish } from '../onboarding/finish'
+import { todayKey } from '../today/log'
+import type { Pace } from '../onboarding/answers'
+
+/* The waist drawing (src/assets/setup/waist.webp). Read this way so the build still works before the file is added. */
+const waistArt = Object.values(import.meta.glob<string>('../assets/setup/waist.webp', { eager: true, import: 'default' }))[0]
 
 /* Setup questions for a journey. One question per screen, answers kept on the phone,
    the progress bar split into four parts: Your goal, Your day, About you, Your plan.
@@ -28,6 +35,8 @@ interface Step {
   help?: (a: Answers) => string | undefined
   ready: (a: Answers) => boolean
   optional?: boolean
+  /** A text button under Continue that answers the question another way and moves on ("I don't have a tape") */
+  skip?: { label: string; answer: Partial<Answers> }
   auto?: boolean     // a screen that does its work and moves on by itself: no title, no button
   result?: boolean   // a result to read, not a question: centred, with its own picture and words
   when?: (a: Answers) => boolean
@@ -97,6 +106,36 @@ function BurnReveal({ calories, from }: { calories: number; from: number }) {
   )
 }
 
+/** The promise, laid out like the burn screen: the flag, then three centred lines. children: the pace control. */
+function FinishReveal({ f, children }: { f: Finish; children?: ReactNode }) {
+  return (
+    <div className="burn-reveal finish">
+      <img className="finish__flag" src={flag} alt="" />
+      <p className="finish__lead">{f.lead}</p>
+      <h1 className="finish__big">{f.big}</h1>
+      {f.sub && <p className="finish__sub">{f.sub}</p>}
+      {children}
+    </div>
+  )
+}
+
+/** Three paces, each with its finish. Only the date moves; the kilos stay. */
+function PacePick({ f, pace, onPick }: { f: Finish; pace: Pace; onPick: (p: Pace) => void }) {
+  if (!f.paces) return null
+  return (
+    <div className="pace-pick">
+      <p className="pace-pick__label">Choose your pace</p>
+      <div className="segmented pace-pick__row" role="group" aria-label="Choose your pace">
+        {f.paces.map(p => (
+          <button key={p.pace} type="button" aria-pressed={pace === p.pace} onClick={() => onPick(p.pace)}>
+            <b>{p.name}</b><span>{p.when}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 /** The typed-in numbers stand in when there is no uploaded plan to check. */
 const planChecks = (a: Answers) =>
   checkPlan(a, a.planDetail ?? { meals: [], rules: [], workout: [] }, { calories: a.myCalories, protein: a.myProtein })
@@ -121,22 +160,35 @@ const STEPS: Step[] = [
   },
   {
     id: 'date', section: 0,
-    title: () => 'Pick your finish date',
-    ready: a => !!a.byDate,
+    when: a => a.goal !== 'steady',
+    title: () => 'Working towards a date?',
+    ready: a => a.dateMode === 'pick' || (a.dateMode === 'fixed' && !!a.byDate),
     body: (a, set) => (
-      // iPhones draw an empty date box as a blank bar, so we draw our own and lay the real one invisibly on top
-      <label className="date-pick">
-        <span className={a.byDate ? '' : 'date-pick__empty'}>
-          {a.byDate ? new Date(`${a.byDate}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Pick a date'}
-        </span>
-        <I name="calendar-check" />
-        <input
-          type="date" aria-label="Your finish date"
-          min={new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)}
-          value={a.byDate ?? ''}
-          onChange={e => set({ byDate: e.target.value || undefined })}
+      <>
+        <OptionRows<'fixed' | 'pick'>
+          options={[
+            { value: 'fixed', label: 'Yes, I have a date', icon: <I name="calendar-check" /> },
+            { value: 'pick', label: 'No, pick one for me', icon: <I name="sparkle" /> },
+          ]}
+          selected={one(a.dateMode)}
+          onPick={v => set({ dateMode: v })}
         />
-      </label>
+        {a.dateMode === 'fixed' && (
+          // iPhones draw an empty date box as a blank bar, so we draw our own and lay the real one invisibly on top
+          <label className="date-pick date-pick--under">
+            <span className={a.byDate ? '' : 'date-pick__empty'}>
+              {a.byDate ? new Date(`${a.byDate}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Pick a date'}
+            </span>
+            <I name="calendar-check" />
+            <input
+              type="date" aria-label="Your finish date"
+              min={new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10)}
+              value={a.byDate ?? ''}
+              onChange={e => set({ byDate: e.target.value || undefined })}
+            />
+          </label>
+        )}
+      </>
     ),
   },
   // ── Your day ─────────────────────────────────────────
@@ -224,22 +276,26 @@ const STEPS: Step[] = [
   },
   {
     id: 'waist', section: 2,
-    title: () => 'Your waist',
-    help: () => 'Tape around your belly button, standing relaxed.',
+    title: () => 'Measure your waist',
     ready: () => true,
+    skip: { label: "I don't have a tape", answer: { waistKnown: false } },
     body: (a, set) => (
       <>
+        <figure className="waist-art">
+          {waistArt && <img src={waistArt} alt="" />}
+          <figcaption>Around your belly button</figcaption>
+        </figure>
         <div className="segmented" role="group" aria-label="Waist unit">
           {(['in', 'cm'] as const).map(u => (
-            <button key={u} type="button" aria-pressed={a.waistUnit === u} onClick={() => set({ waistUnit: u })}>
+            <button key={u} type="button" aria-pressed={a.waistUnit === u} onClick={() => set({ waistUnit: u, waistKnown: undefined })}>
               {u === 'in' ? 'inches' : 'cm'}
             </button>
           ))}
         </div>
         <div className="wheels">
           {a.waistUnit === 'in'
-            ? <Wheel key="in" values={range(22, 60)} value={Math.round(a.waist / 2.54)} format={v => `${v} in`} onChange={v => set({ waist: Math.round(v * 2.54) })} />
-            : <Wheel key="cm" values={range(56, 152)} value={a.waist} format={v => `${v} cm`} onChange={v => set({ waist: v })} />}
+            ? <Wheel key="in" values={range(22, 60)} value={Math.round(a.waist / 2.54)} format={v => `${v} in`} onChange={v => set({ waist: Math.round(v * 2.54), waistKnown: undefined })} />
+            : <Wheel key="cm" values={range(56, 152)} value={a.waist} format={v => `${v} cm`} onChange={v => set({ waist: v, waistKnown: undefined })} />}
         </div>
       </>
     ),
@@ -373,6 +429,18 @@ const STEPS: Step[] = [
     ),
   },
   {
+    // Losing fat with the app picking the date, on a plan the app makes: the pace sets the plan's calories,
+    // so it's chosen here, before the plan is made. Only the date moves with it; the kilos stay.
+    id: 'pace', section: 3, result: true,
+    when: a => a.planSource === 'make' && a.goal === 'lose' && a.dateMode === 'pick',
+    title: () => 'Choose your pace',
+    ready: () => true,
+    body: (a, set) => {
+      const f = finishOf(a, todayKey())
+      return f ? <FinishReveal f={f}><PacePick f={f} pace={a.pace ?? 'steady'} onPick={p => set({ pace: p })} /></FinishReveal> : null
+    },
+  },
+  {
     id: 'making', section: 3, auto: true, when: a => a.planSource === 'make',
     title: () => 'Making your plan',
     ready: () => true,
@@ -407,6 +475,13 @@ const STEPS: Step[] = [
     title: a => headline(planChecks(a)),
     ready: () => true,
     body: (a, set) => <PlanCheck checks={planChecks(a)} calories={a.myCalories} onUse={n => set({ myCalories: n })} />,
+  },
+  {
+    id: 'finish', section: 3, result: true,
+    when: a => !!a.goal && a.goal !== 'steady' && a.goal !== 'better',
+    title: () => 'Your finish',
+    ready: () => true,
+    body: a => { const f = finishOf(a, todayKey()); return f ? <FinishReveal f={f} /> : null },
   },
 ]
 
@@ -492,6 +567,7 @@ export default function Onboarding({ onExit, onDone, only }: { onExit: () => voi
         <div className="question__footer">
           <button className="button" disabled={!step.ready(answers)} onClick={() => navigate('forward', next)}>{only ? 'Done' : 'Continue'}</button>
           {step.optional && <button className="text-button" onClick={() => navigate('forward', next)}>Skip for now</button>}
+          {step.skip && <button className="text-button" onClick={() => { set(step.skip!.answer); navigate('forward', next) }}>{step.skip.label}</button>}
         </div>
       )}
     </main>

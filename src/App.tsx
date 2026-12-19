@@ -13,6 +13,8 @@ import DesktopFrame from './components/DesktopFrame'
 import { supabase } from './lib/supabase'
 import { clearAnswers, loadAnswers,  type Answers } from './onboarding/answers'
 import { buildPlan } from './onboarding/plan'
+import { withFinish } from './onboarding/finish'
+import { todayKey } from './today/log'
 
 /*
   Flow
@@ -105,7 +107,8 @@ export default function App() {
     if (!supabase) return
     const plan = buildPlan(answers)
     // The journey's start weight is saved once, here, and never moved by a later change to his weight
-    const setup: Answers = { ...answers, startKg: answers.startKg ?? answers.weight }
+    // The finish promise is saved too: in pick mode the date and goal weight it worked out, for Stay fit a review date
+    const setup: Answers = withFinish({ ...answers, startKg: answers.startKg ?? answers.weight }, todayKey())
     const { error } = await supabase.auth.updateUser({
       data: { setup, plan: { calories: plan.calories, protein: plan.protein, waterMl: plan.waterMl } },
     })

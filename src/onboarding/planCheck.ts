@@ -59,7 +59,8 @@ function fixLine(a: Answers, pace: Pace, burn: number): { text: string; calories
 /** People who have lifted before and carry fat to lose rebuild muscle even in a deficit (Barakat 2020).
     Waist at half the height or more is the "fat to lose" line NICE uses. */
 function returning(a: Answers): boolean {
-  return a.experience !== undefined && a.experience !== 'new' && a.waist / a.height >= 0.5
+  // An unknown waist (no tape) never counts as fat to lose: the stricter verdict is the safer one
+  return a.experience !== undefined && a.experience !== 'new' && a.waistKnown !== false && a.waist / a.height >= 0.5
 }
 
 /** Which pace this plan works out to for this person. Null when it's off both ends. */
