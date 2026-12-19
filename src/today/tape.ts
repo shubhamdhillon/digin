@@ -6,7 +6,7 @@
     better get no tape check.
   - When: the start check is due from the day after the journal's start, until it's done. Then weeks 4, 8, 12 and
     every 4 weeks after (week 1 is the week of the start), each from that week's Monday. None comes due until the
-    start check has a part saved, and one less than 21 days after the start check's waist (or its first part, with
+    start check has a part saved, and one less than 14 days after the start check's waist (or its first part, with
     no waist) is skipped. Only one is open at a time: until every part is saved, or the next comes due.
   - A reading is typed twice. More than 1 cm (0.5 in) apart asks for a third. Kept: the average of two, the middle
     of three. Lengths are stored in cm and shown to the nearest 0.5 cm or 0.25 in.
@@ -24,7 +24,7 @@ export const CM_PER_IN = 2.54
 /** Every 4 weeks */
 export const EVERY = 4
 /** A scheduled check this soon after the start check's waist is skipped */
-export const MIN_GAP_DAYS = 21
+export const MIN_GAP_DAYS = 14
 
 /** The parts of a tape check he gets, in the sheet's order */
 export function tapeParts(a: Answers, j: Journal): Part[] {
@@ -57,7 +57,7 @@ export function missingParts(a: Answers, j: Journal, key: string): Part[] {
 
 export interface OpenCheck { key: string; week: number | null; missing: Part[] }
 
-/** The scheduled check due by today, if any: the latest one past the 21 days, with the start check begun */
+/** The scheduled check due by today, if any: the latest one past the 14 days, with the start check begun */
 function dueScheduled(j: Journal, today: string): { key: string; week: number } | null {
   const start = j.checks?.start
   const days = savedDays(start)
@@ -70,6 +70,17 @@ function dueScheduled(j: Journal, today: string): { key: string; week: number } 
     if (monday >= from) found = { key: monday, week }
   }
   return found
+}
+
+/** The next scheduled check not due yet: its Monday and week. null until the start check has a part saved. */
+export function nextCheck(j: Journal, today: string): { key: string; week: number } | null {
+  const days = savedDays(j.checks?.start)
+  if (!days.length) return null
+  const from = addDays(j.checks!.start.waist?.day ?? days[0], MIN_GAP_DAYS)
+  for (let week = EVERY; ; week += EVERY) {
+    const monday = addDays(mondayOf(j.start), (week - 1) * 7)
+    if (monday > today && monday >= from) return { key: monday, week }
+  }
 }
 
 /** The one tape check open today, with what's still to do; null when none is */

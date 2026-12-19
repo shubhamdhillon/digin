@@ -155,15 +155,6 @@ export function firstWeight(j: Journal): number | null {
   return keys.length ? j.weights![keys[0]].kg : null
 }
 
-/** Journey's Start and Now. Start: saved once when the journey began (older accounts: the first weigh-in, or the
-    setup weight). Now: the weigh-in trend, or with no weigh-ins his weight from setup or the You page. */
-export function startAndNow(a: Answers, j: Journal): { start: number; now: number } {
-  return {
-    start: a.startKg ?? firstWeight(j) ?? a.weight,
-    now: trendOf(j, a.weighIn ?? 'mon').now ?? latestWeight(j) ?? a.weight,
-  }
-}
-
 export function latestWeight(j: Journal): number | null {
   const keys = Object.keys(j.weights ?? {}).sort()
   return keys.length ? j.weights![keys[keys.length - 1]].kg : null

@@ -9,6 +9,7 @@ import { addDays, dateOf, daysBetween, dayLog, mondayOf, weekdayOf, type DayLog,
 import { catOf } from './food'
 import { counted, mealTotal, readMeal, rowName } from './meal'
 import { trendOf, weightVerdict, type Trend, type WeightVerdict } from './weight'
+import { dateModeOf } from '../onboarding/finish'
 
 export type DayState = 'full' | 'part' | 'off' | 'none' | 'open' | 'future' | 'before'
 
@@ -246,9 +247,21 @@ export interface JourneyEval {
   trend: Trend
 }
 
+/** The planned finish: the plan's date, or 12 weeks from the start */
+export const plannedOf = (ctx: Ctx) =>
+  ctx.coach.plannedFinish && ctx.coach.plannedFinish > ctx.j.start ? ctx.coach.plannedFinish : addDays(ctx.j.start, 83)
+
+/** The finish date Journey's How far shows, and the header's "Last week" reads. Never from the logs: losing fat with
+    the app picking the date and the trend judged, the trend's date; otherwise the planned one (his own date, when fixed). */
+export function finishShown(ctx: Ctx): string {
+  const planned = plannedOf(ctx)
+  if (ctx.a.goal !== 'lose' || ctx.a.target === undefined || dateModeOf(ctx.a) === 'fixed') return planned
+  const v = weightVerdict(ctx.a, trendOf(ctx.j, ctx.a.weighIn ?? 'mon'), weekIndex(ctx, mondayOf(ctx.today)))
+  return v.kind === 'date' ? v.finish : planned
+}
+
 export function evalJourney(ctx: Ctx): JourneyEval {
-  const planned = ctx.coach.plannedFinish && ctx.coach.plannedFinish > ctx.j.start
-    ? ctx.coach.plannedFinish : addDays(ctx.j.start, 83)
+  const planned = plannedOf(ctx)
   let lostExact = 0
   for (let k = ctx.j.start; k < ctx.today; k = addDays(k, 1)) lostExact += evalDay(ctx, k).lost
   const weeksTotal = Math.ceil((daysBetween(mondayOf(ctx.j.start), planned) + 1) / 7)
@@ -392,7 +405,6 @@ export function header(ctx: Ctx): Header {
   const { j, today, now } = ctx
   const todayE = evalDay(ctx, today)
   const week = evalWeek(ctx, mondayOf(today))
-  const journey = evalJourney(ctx)
   const next = todayE.plan.meals.find(m => !todayE.log.meals[m.id])
 
   if (today < j.start) return { big: 'Your first day', small: 'Get a feel for it. Tomorrow counts.' }
@@ -412,7 +424,7 @@ export function header(ctx: Ctx): Header {
   }
   // From here: the big line is the week, the small line is always today
   const small = todayLine(ctx)
-  const daysLeft = journey.now ? daysBetween(today, journey.now) : -1
+  const daysLeft = daysBetween(today, finishShown(ctx))
   if (daysLeft >= 0 && daysLeft < 7) return { big: 'Last week', small }
   if (week.good >= week.target) return { big: 'Week kept', small }
   return { big: `${week.good} of ${week.target} good days`, small }

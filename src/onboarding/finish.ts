@@ -66,7 +66,7 @@ const capFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Two ends in words, written with "to", never a dash: "3 to 5 kg"; "up to 2 kg" when the low end is 0; "about 3 kg"
     when they meet. Null when even the high end is 0. */
-function endsText(lo: number, hi: number, unit: string): string | null {
+export function endsText(lo: number, hi: number, unit: string): string | null {
   if (hi <= 0) return null
   if (lo <= 0) return `up to ${hi} ${unit}`
   if (lo === hi) return `about ${lo} ${unit}`
@@ -81,12 +81,19 @@ export function rangeText(n: number, unit: string): string {
 
 /** Waist lost for this many kilos: 0.7 to 1.0 cm a kilo, in his unit. Left out when unknown or under 1. */
 function waistLine(a: Answers, kg: number): string {
-  if (a.waistKnown === false) return ''
+  const w = waistEnds(a, kg)
+  const ends = w && endsText(w.lo, w.hi, w.unit)
+  return ends ? `and ${ends} off your waist` : ''
+}
+
+/** The waist range for this many kilos, in his unit, whole numbers (Journey's How far takes what's left of it).
+    Null without a tape. */
+export function waistEnds(a: Answers, kg: number): { lo: number; hi: number; unit: 'cm' | 'in' } | null {
+  if (a.waistKnown === false) return null
   const inches = a.waistUnit === 'in'
   const per = inches ? 1 / 2.54 : 1
   // The same ×0.8 to ×1.2 guess on the kilos, then 0.7 to 1.0 cm a kilo: the middle of that, as one range
-  const ends = endsText(Math.round(kg * 0.8 * 0.7 * per), Math.round(kg * 1.2 * 1.0 * per), inches ? 'in' : 'cm')
-  return ends ? `and ${ends} off your waist` : ''
+  return { lo: Math.round(kg * 0.8 * 0.7 * per), hi: Math.round(kg * 1.2 * 1.0 * per), unit: inches ? 'in' : 'cm' }
 }
 
 /** The day's calories the plan really sets: a made plan's own number (what it was made with, or what he set on the

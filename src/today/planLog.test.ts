@@ -8,7 +8,6 @@ import { makeTargets } from '../lib/makePlan'
 import { coachOf, coachOn, entryOf, withPlanEntry } from './plan'
 import { evalDay, makeCtx } from './score'
 import { emptyDay, type Journal } from './log'
-import { startAndNow, withWeight } from './weight'
 import { applyAnswers, confirmRows, planMoves, withTrainingDays } from './you'
 
 const TODAY = '2026-12-18'       // a Friday
@@ -107,29 +106,6 @@ describe('changes count from today', () => {
     const once = withPlanEntry(a, { ...a, sex: 'female' }, TODAY)
     const twice = withPlanEntry(once, { ...once, age: 40 }, TODAY)
     expect(twice.planLog!.map(e => e.from)).toEqual(['', TODAY])
-  })
-})
-
-describe('Start and Now', () => {
-  test('changing weight on the You page moves Now, never Start', () => {
-    const a = uploaded({ startKg: 86 })
-    const j = journal({})
-    expect(startAndNow(a, j)).toEqual({ start: 86, now: 86 })
-    const b = applyAnswers(a, { weight: 83.5 })
-    expect(startAndNow(b, j)).toEqual({ start: 86, now: 83.5 })
-  })
-
-  test("with weigh-ins, the You page's weight replaces today's weigh-in and Now follows it", () => {
-    const a = uploaded({ startKg: 86, weighIn: 'fri' })
-    let j = journal({})
-    j = withWeight(j, '2026-12-04', 86)
-    j = withWeight(j, '2026-12-11', 85.5)
-    j = withWeight(j, TODAY, 85)
-    const before = startAndNow(a, j)
-    const b = applyAnswers(a, { weight: 84 })
-    const after = startAndNow(b, withWeight(j, TODAY, 84))
-    expect(after.start).toBe(86)
-    expect(after.now).toBeLessThan(before.now)
   })
 })
 
