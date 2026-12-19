@@ -9,6 +9,7 @@ import { extraLine, extraShort } from './extras'
 import { fmtTime, MEAL_COLOR, shortName, type MealPlan } from './plan'
 import { mondayOf, type Extra, type MealLog } from './log'
 import { eatenDish, eatenLine, mealTotal, readMeal } from './meal'
+import { YouButton } from './YouView'
 import { dayName, evalDay, evalWeek, fmtShortDate, header, owedWorkout, type Ctx } from './score'
 import { ICON } from './palette'
 
@@ -24,13 +25,14 @@ export interface TodayActions {
   openJourney: () => void
   extraOpen: (index: number) => void
   weighOpen: () => void
+  youOpen: () => void
 }
 
 
 const LATE_AFTER = 90
 
-export function TodayView({ ctx, viewKey, fill, justLit, act }: {
-  ctx: Ctx; viewKey: string; fill: boolean; justLit: Set<string>; act: TodayActions
+export function TodayView({ ctx, viewKey, fill, justLit, act, me }: {
+  ctx: Ctx; viewKey: string; fill: boolean; justLit: Set<string>; act: TodayActions; me: string
 }) {
   const e = evalDay(ctx, viewKey)
   const isToday = viewKey === ctx.today
@@ -44,7 +46,10 @@ export function TodayView({ ctx, viewKey, fill, justLit, act }: {
 
   return (
     <div className="today">
-      <p className="today__date">{fmtShortDate(ctx.today)}</p>
+      <div className="today__top">
+        <p className="today__date">{fmtShortDate(ctx.today)}</p>
+        <YouButton name={me} onClick={act.youOpen} />
+      </div>
 
       {fill ? (
         <section className="fillcard">

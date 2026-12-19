@@ -91,6 +91,10 @@ function voiceDb(): Promise<IDBDatabase> {
     open.onerror = () => reject(open.error)
   })
 }
+/** Signing out: recordings still waiting are his, and leave the phone with him */
+export async function forgetVoice(): Promise<void> {
+  try { await voiceTx('readwrite', s => s.clear()) } catch { /* nothing kept */ }
+}
 async function voiceTx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await voiceDb()
   return new Promise((resolve, reject) => {

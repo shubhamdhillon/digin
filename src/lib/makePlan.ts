@@ -1,6 +1,6 @@
 /* Asks /api/make-plan for a starting plan. The targets are worked out here first,
    with the same maths the plan check uses, so the plan it makes passes its own check. */
-import { buildPlan, maintenance } from '../onboarding/plan'
+import { buildPlan, burnOf, withPlanTraining } from '../onboarding/plan'
 import { targetCalories } from '../onboarding/planCheck'
 import type { Answers } from '../onboarding/answers'
 import type { ReadPlanResult } from './readPlan'
@@ -9,11 +9,18 @@ export class MakePlanError extends Error {}
 
 const trainingLevel = (days: number): Answers['workouts'] => (days === 0 ? 'none' : days <= 2 ? 'some' : days <= 4 ? 'regular' : 'lots')
 
+/** His answers as the built plan reads them: how much he trains comes from the plan's written week, through the same
+    rule as burnOf, or his training days (3 while nothing is known yet) */
+export function madeAnswers(a: Answers): Answers {
+  const trained = withPlanTraining(a, a.planDetail ?? { meals: [], rules: [], workout: [] })
+  return { ...trained, path: 'build', workouts: trained === a ? trainingLevel(a.myWorkoutDays ?? 3) : trained.workouts }
+}
+
 /** The day's calories and protein for a plan the app makes. */
 export function makeTargets(a: Answers): { calories: number; protein: number } {
-  const at: Answers = { ...a, path: 'build', workouts: trainingLevel(a.myWorkoutDays ?? 3) }
+  const at = madeAnswers(a)
   const built = buildPlan(at)
-  const noCut = built.calories >= maintenance(at) - 60   // health or a light frame: the built plan already refused to cut
+  const noCut = built.calories >= burnOf(at) - 60   // health or a light frame: the built plan already refused to cut
   const calories = a.goal === 'lose' && !noCut ? targetCalories(at, a.pace ?? 'steady').calories : built.calories
   const ref = Math.min(a.weight, 25 * (a.height / 100) ** 2)
   const protein = a.health.includes('kidney') ? built.protein : Math.max(built.protein, Math.round((ref * 1.6) / 5) * 5)

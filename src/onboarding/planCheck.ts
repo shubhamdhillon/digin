@@ -1,6 +1,8 @@
 import type { Answers, Pace } from './answers'
 import type { PlanDetail, PlanMeal, Range } from '../lib/readPlan'
-import { floorCalories, maintenance } from './plan'
+import { burnOf, floorCalories, withPlanTraining } from './plan'
+
+export { withPlanTraining }
 
 /* Checks a plan someone brought against their own body and goal.
    Plain maths with fixed rules, so the same plan and the same person always
@@ -31,29 +33,21 @@ export function mealTotal(meals: PlanMeal[], what: 'calories' | 'protein'): Rang
 }
 
 /** Kilos lost a week on this plan, as a low and high guess, since burn is an estimate. */
-export function weeklyLoss(a: Answers, calories: number): Range {
-  const burn = maintenance(a)
+export function weeklyLoss(a: Answers, calories: number, burn = burnOf(a)): Range {
   const at = (b: number) => ((b - calories) * 7) / KCAL_PER_KG
   return [at(burn * (1 - BURN_MARGIN)), at(burn * (1 + BURN_MARGIN))]
 }
 
 /** Daily calories for a pace, never under the safe floor. floored is true when the floor cut it short. */
-export function targetCalories(a: Answers, pace: Pace): { calories: number; floored: boolean } {
-  const want = maintenance(a) - ((PACE_RATE[pace] / 100) * a.weight * KCAL_PER_KG) / 7
+export function targetCalories(a: Answers, pace: Pace, burn = burnOf(a)): { calories: number; floored: boolean } {
+  const want = burn - ((PACE_RATE[pace] / 100) * a.weight * KCAL_PER_KG) / 7
   const floor = floorCalories(a)
   return { calories: Math.round(Math.max(want, floor) / 50) * 50, floored: want < floor }
 }
 
-/** The plan's own workout week tells us how much they train. Failing that, the days they typed. */
-export function withPlanTraining(a: Answers, plan: PlanDetail): Answers {
-  const days = plan.workout.length === 7 ? plan.workout.filter(d => !d.rest).length : a.myWorkoutDays
-  if (days === undefined) return a
-  return { ...a, workouts: days === 0 ? 'none' : days <= 2 ? 'some' : days <= 4 ? 'regular' : 'lots' }
-}
-
 const HAND_BACK = 'Take that number to whoever wrote your meals.'
-function fixLine(a: Answers, pace: Pace): { text: string; calories: number } {
-  const t = targetCalories(a, pace)
+function fixLine(a: Answers, pace: Pace, burn: number): { text: string; calories: number } {
+  const t = targetCalories(a, pace, burn)
   return {
     calories: t.calories,
     text: t.floored
@@ -77,6 +71,7 @@ export function paceOf(percentAWeek: number): Pace | null {
 /** daily is the number the person confirmed or typed. It wins over the plan's own total for pace and protein. */
 export function checkPlan(answers: Answers, plan: PlanDetail, daily?: { calories: number; protein: number }): Check[] {
   const a = withPlanTraining(answers, plan)
+  const burn = burnOf(answers, plan)   // with the training of the plan being checked
   const out: Check[] = []
   const meals = plan.meals
   // The confirm screen starts at the middle of the plan's range. Any change there is theirs and wins.
@@ -98,7 +93,6 @@ export function checkPlan(answers: Answers, plan: PlanDetail, daily?: { calories
 
   if (calories) {
     const cal = mid(calories)
-    const burn = maintenance(a)
     const noCut = a.health.includes('pregnant') || a.health.includes('eating')
 
     // 2. Never below the safe floor
@@ -107,7 +101,7 @@ export function checkPlan(answers: Answers, plan: PlanDetail, daily?: { calories
     }
 
     // 3. Does the food match the goal and the pace?
-    const [low, high] = weeklyLoss(a, cal)
+    const [low, high] = weeklyLoss(a, cal, burn)
     const loss = (low + high) / 2
     const percent = (loss / a.weight) * 100
     const range = `${kg(Math.max(low, 0))} to ${kg(Math.max(high, 0))} kg a week`
@@ -116,17 +110,17 @@ export function checkPlan(answers: Answers, plan: PlanDetail, daily?: { calories
       out.push({ key: 'pace', verdict: 'stop', title: 'No cutting for now', detail: "From what you told us about your health, we won't run a plan that eats under what you burn." })
     } else if (a.goal === 'lose') {
       const pace = paceOf(percent)
-      const want = fixLine(a, a.pace ?? 'steady')
+      const want = fixLine(a, a.pace ?? 'steady', burn)
       if (loss <= 0) out.push({ key: 'pace-miss', verdict: 'look', title: "This won't take weight off", detail: `You burn about ${fmt(burn)} a day and the plan gives you ${fmt(cal)}. That holds your weight where it is. ${want.text}`, fix: want.calories })
-      else if (percent > 1.1) { const hard = fixLine(a, 'hard'); out.push({ key: 'pace', verdict: 'stop', title: 'Harder than a coach would go', detail: `About ${range}. That's more than one percent of your weight, which costs muscle and is tough to keep up. ${hard.text}`, fix: hard.calories }) }
-      else if (!pace) out.push({ key: 'pace', verdict: 'look', title: 'Slower than easy', detail: `About ${range}. It works, but the change will take a while to show. ${fixLine(a, a.pace ?? 'easy').text}`, fix: fixLine(a, a.pace ?? 'easy').calories })
+      else if (percent > 1.1) { const hard = fixLine(a, 'hard', burn); out.push({ key: 'pace', verdict: 'stop', title: 'Harder than a coach would go', detail: `About ${range}. That's more than one percent of your weight, which costs muscle and is tough to keep up. ${hard.text}`, fix: hard.calories }) }
+      else if (!pace) out.push({ key: 'pace', verdict: 'look', title: 'Slower than easy', detail: `About ${range}. It works, but the change will take a while to show. ${fixLine(a, a.pace ?? 'easy', burn).text}`, fix: fixLine(a, a.pace ?? 'easy', burn).calories })
       else if (a.pace && a.pace !== pace) out.push({ key: 'pace', verdict: 'look', title: `This plan runs ${pace}, you picked ${a.pace}`, detail: `About ${range}. ${want.text} Or keep the plan and we'll call the pace ${pace}.`, fix: want.calories })
       else out.push({ key: 'pace', verdict: 'ok', title: `A ${pace} pace`, detail: `You burn about ${fmt(burn)} a day and the plan gives you ${fmt(cal)}. That's about ${range}.` })
     } else if (a.goal === 'recomp') {
-      if (loss <= 0) out.push({ key: 'pace-miss', verdict: 'look', title: 'No fat will come off', detail: `You burn about ${fmt(burn)} a day and the plan gives you ${fmt(cal)}. For losing fat while you build, it needs to sit a little under. ${fixLine(a, 'easy').text}`, fix: fixLine(a, 'easy').calories })
-      else if (percent > 1.1) out.push({ key: 'pace', verdict: 'stop', title: 'Too hard to build on', detail: `About ${range}. On a cut this deep the body holds on to muscle at best. It won't add any. ${fixLine(a, 'easy').text}`, fix: fixLine(a, 'easy').calories })
+      if (loss <= 0) out.push({ key: 'pace-miss', verdict: 'look', title: 'No fat will come off', detail: `You burn about ${fmt(burn)} a day and the plan gives you ${fmt(cal)}. For losing fat while you build, it needs to sit a little under. ${fixLine(a, 'easy', burn).text}`, fix: fixLine(a, 'easy', burn).calories })
+      else if (percent > 1.1) out.push({ key: 'pace', verdict: 'stop', title: 'Too hard to build on', detail: `About ${range}. On a cut this deep the body holds on to muscle at best. It won't add any. ${fixLine(a, 'easy', burn).text}`, fix: fixLine(a, 'easy', burn).calories })
       else if (percent > 0.5 && returning(a)) out.push({ key: 'pace', verdict: 'ok', title: 'Right for you: fat first, muscle comes back', detail: `You burn about ${fmt(burn)} a day and the plan gives you ${fmt(cal)}, about ${range}. You've trained before and have fat to lose, so muscle tends to come back even while you eat under what you burn.` })
-      else if (percent > 0.5) out.push({ key: 'pace', verdict: 'look', title: 'This is a fat-loss plan', detail: `You burn about ${fmt(burn)} a day and the plan gives you ${fmt(cal)}, about ${range}. Fat will come off well. Muscle will come slower than on a smaller cut. ${fixLine(a, 'easy').text}`, fix: fixLine(a, 'easy').calories })
+      else if (percent > 0.5) out.push({ key: 'pace', verdict: 'look', title: 'This is a fat-loss plan', detail: `You burn about ${fmt(burn)} a day and the plan gives you ${fmt(cal)}, about ${range}. Fat will come off well. Muscle will come slower than on a smaller cut. ${fixLine(a, 'easy', burn).text}`, fix: fixLine(a, 'easy', burn).calories })
       else out.push({ key: 'pace', verdict: 'ok', title: 'A small cut, right for building', detail: `You burn about ${fmt(burn)} a day and the plan gives you ${fmt(cal)}. Fat goes slowly while the training builds.` })
     } else if (a.goal === 'muscle') {
       out.push(cal >= burn

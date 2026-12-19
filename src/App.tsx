@@ -83,6 +83,15 @@ export default function App() {
   const [under, setUnder] = useState(false)
   const splashLeaving = useCallback((welcomeNext: boolean) => { if (welcomeNext) setUnder(true) }, [])
 
+  /** Signed out from the You page: Home has already cleared his things from the phone */
+  function signedOut() {
+    try { localStorage.removeItem(SIGNED_IN) } catch { /* ignore */ }
+    setSignedInAs(null)
+    setEmail('')
+    setAnswers(loadAnswers().answers)
+    setScreen('welcome')
+  }
+
   function start() {
     setScreen('setup')
   }
@@ -95,8 +104,10 @@ export default function App() {
   async function savePlanFor(answers: Answers) {
     if (!supabase) return
     const plan = buildPlan(answers)
+    // The journey's start weight is saved once, here, and never moved by a later change to his weight
+    const setup: Answers = { ...answers, startKg: answers.startKg ?? answers.weight }
     const { error } = await supabase.auth.updateUser({
-      data: { setup: answers, plan: { calories: plan.calories, protein: plan.protein, waterMl: plan.waterMl } },
+      data: { setup, plan: { calories: plan.calories, protein: plan.protein, waterMl: plan.waterMl } },
     })
     if (error) setSaveError("Signed in, but the plan didn't save. We'll try again.")
     else clearAnswers()
@@ -135,7 +146,7 @@ export default function App() {
       {screen === 'code' && <Code email={email} onBack={() => setScreen('email')} onVerified={verified} />}
       {screen === 'in' && (
         <>
-          <Home who={signedInAs ?? email} onSetUp={() => setScreen('setup')} />
+          <Home who={signedInAs ?? email} onSetUp={() => setScreen('setup')} onSignOut={signedOut} />
           {saveError && <p className="field-note field-note--error" style={{ position: 'absolute', bottom: 90, left: 22, right: 22 }}>{saveError}</p>}
         </>
       )}

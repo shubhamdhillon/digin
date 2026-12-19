@@ -170,6 +170,11 @@ export function loadJournal(who: string, now = new Date()): Journal {
   return j
 }
 
+/** Signing out: this person's log leaves the phone (the account keeps it) */
+export function forgetJournal(who: string): void {
+  try { localStorage.removeItem(KEY(who)) } catch { /* ignore */ }
+}
+
 export function saveJournal(who: string, j: Journal): void {
   try { localStorage.setItem(KEY(who), JSON.stringify(j)) } catch { /* storage full or private mode */ }
 }

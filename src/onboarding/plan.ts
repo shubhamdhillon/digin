@@ -1,4 +1,5 @@
 import { containerMl, containerName, lowestHealthy, type Answers } from './answers'
+import type { PlanDetail } from '../lib/readPlan'
 
 /* The Plan: daily targets plus the reason behind each one.
    Standard, well-known maths (Mifflin-St Jeor for energy), explained in plain
@@ -23,6 +24,21 @@ export function maintenance(a: Answers): number {
   const walk = { low: 0, some: 0.05, good: 0.1, lots: 0.2 }[a.steps ?? 'low']
   const train = { none: 0, some: 0.05, regular: 0.1, lots: 0.15 }[a.workouts ?? 'none']
   return bmr(a) * Math.min(work + walk + train, 1.9)
+}
+
+/** The plan's own workout week tells us how much they train. Failing that, the days they typed. */
+export function withPlanTraining(a: Answers, plan: PlanDetail): Answers {
+  const days = plan.workout.length === 7 ? plan.workout.filter(d => !d.rest).length : a.myWorkoutDays
+  if (days === undefined) return a
+  return { ...a, workouts: days === 0 ? 'none' : days <= 2 ? 'some' : days <= 4 ? 'regular' : 'lots' }
+}
+
+const NO_PLAN: PlanDetail = { meals: [], rules: [], workout: [] }
+
+/** What he burns on a usual day, with the training his plan sets. The one burn number: setup shows it (rounded to 10),
+    the day maths, the plan's targets and the You page all use it. plan: a plan being checked that isn't saved on the answers yet. */
+export function burnOf(a: Answers, plan: PlanDetail | undefined = a.planDetail): number {
+  return maintenance(withPlanTraining(a, plan ?? NO_PLAN))
 }
 
 /** Setup screens whose answer changes what you burn. */
@@ -60,6 +76,9 @@ export function weeksRange(a: Answers): [number, number] | null {
     Every place that shows the goal (setup's summary, Today) gets it from here, through buildPlan's waterMl. */
 export const waterGoalMl = (ml: number) => Math.max(250, Math.round(ml / 250) * 250)
 
+/** Water for a body: 35 ml a kg, kept between 2 and 3.5 litres */
+export const waterForWeight = (kg: number) => Math.min(Math.max(kg * 35, 2000), 3500)
+
 /** "2.25" for 2,250 ml: litres, no trailing zeros */
 export const fmtLitres = (ml: number) => String(Number((ml / 1000).toFixed(2)))
 
@@ -80,7 +99,7 @@ export function buildPlan(a: Answers): Plan {
   if (a.path === 'own') return ownPlan(a)
 
   const notes: string[] = []
-  const keep = maintenance(a)
+  const keep = burnOf(a)
   const lean = a.weight - lowestHealthy(a.height) < 1
   // No cutting at all for these, whatever the goal
   const noCut = has(a, 'pregnant') || has(a, 'eating') || lean
@@ -122,7 +141,7 @@ export function buildPlan(a: Answers): Plan {
         better: 'Keeps you strong and full. Most Indian meals fall short here.',
       }[a.goal ?? 'steady']
 
-  const waterMl = waterGoalMl(Math.min(Math.max(a.weight * 35, 2000), 3500))
+  const waterMl = waterGoalMl(waterForWeight(a.weight))
 
   const lifts = a.goal === 'recomp' || a.goal === 'muscle'
   const move: PlanLine = lifts
@@ -191,8 +210,8 @@ export function buildPlan(a: Answers): Plan {
 const dayName: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
 
 function ownPlan(a: Answers): Plan {
-  // The day's water comes from their plan, or 2 litres
-  const waterMl = waterGoalMl(a.myWaterMl ?? 2000)
+  // The day's water comes from an uploaded plan, or from his weight: 35 ml a kg, 2 to 3.5 litres
+  const waterMl = waterGoalMl(a.myWaterMl ?? waterForWeight(a.weight))
   const lines: PlanLine[] = [
     { key: 'cal', group: 'hero', label: 'Calories', value: fmt(a.myCalories), reason: '' },
     { key: 'protein', group: 'day', label: 'Protein', value: `${a.myProtein} g`, reason: '' },
