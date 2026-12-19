@@ -33,8 +33,8 @@ describe('lose fat, fixed date', () => {
     const f = finishOf(a, TODAY)!
     expect(f.lead).toBe('By 14 March, you can lose')
     expect(f.big).toBe(rangeText(WEEKS * rateOf(a), 'kg'))
-    expect(f.big).toMatch(/^\d+–\d+ kg$/)
-    expect(f.sub).toMatch(/^and \d+–\d+ cm off your waist$/)
+    expect(f.big).toMatch(/^\d+ to \d+ kg$/)
+    expect(f.sub).toMatch(/^and \d+ to \d+ cm off your waist$/)
     expect(f.date).toBeNull()
   })
 
@@ -43,7 +43,7 @@ describe('lose fat, fixed date', () => {
   })
 
   test('measured in inches: the waist line in whole inches', () => {
-    expect(lines(fixed({ waistUnit: 'in' }))[2]).toMatch(/^and \d+–\d+ in off your waist$/)
+    expect(lines(fixed({ waistUnit: 'in' }))[2]).toMatch(/^and \d+ to \d+ in off your waist$/)
   })
 })
 
@@ -232,8 +232,19 @@ describe('the pace changes the real plan', () => {
 
 describe('ranges', () => {
   test('a range is the weekly rate times the weeks, ×0.8 to ×1.2, each end to the nearest kilo', () => {
-    expect(rangeText(5, 'kg')).toBe('4–6 kg')
-    expect(rangeText(2.2, 'kg')).toBe('2–3 kg')
+    expect(rangeText(5, 'kg')).toBe('4 to 6 kg')
+    expect(rangeText(2.2, 'kg')).toBe('2 to 3 kg')
+    expect(rangeText(10, 'kg')).toBe('8 to 12 kg')
+  })
+  test('no range is ever written with a dash: kilos, waist, and the pace tiles', () => {
+    for (let n = 0.05; n < 20; n += 0.05) expect(rangeText(n, 'kg')).not.toMatch(/[–-]/)
+    const shown = [
+      ...lines(fixed()), ...lines(fixed({ waistUnit: 'in' })), ...lines(making({ goal: 'recomp', pace: 'steady' })),
+      ...paceTiles(making({ dateMode: 'fixed', byDate: DATE }), TODAY).map(t => t.text),
+      ...paceTiles(making({ goal: 'muscle' }), TODAY).map(t => t.text),
+    ]
+    shown.forEach(line => expect(line).not.toMatch(/[–-]/))
+    expect(lines(fixed())[2]).toMatch(/^and \d+ to \d+ cm off your waist$/)
   })
   test('no range ever shows 0', () => {
     expect(rangeText(1, 'kg')).toBe('about 1 kg')

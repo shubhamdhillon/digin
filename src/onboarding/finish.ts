@@ -64,14 +64,19 @@ const PACE_WORDS: Record<Pace, string> = { easy: 'an easy pace', steady: 'a stea
 const PACE_NAME: Record<Pace, string> = { easy: 'Easy', steady: 'Steady', hard: 'Hard' }
 const capFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-/** A guess as a range that never starts at 0: ×0.8 to ×1.2, each end to the nearest whole number.
-    "5–7 kg"; "up to 2 kg" when the low end rounds to 0; "about 3 kg" when the ends meet; "under 1 kg" when both are 0. */
-export function rangeText(n: number, unit: string): string {
-  const lo = Math.round(n * 0.8), hi = Math.round(n * 1.2)
-  if (hi <= 0) return `under 1 ${unit}`
+/** Two ends in words, written with "to", never a dash: "3 to 5 kg"; "up to 2 kg" when the low end is 0; "about 3 kg"
+    when they meet. Null when even the high end is 0. */
+function endsText(lo: number, hi: number, unit: string): string | null {
+  if (hi <= 0) return null
   if (lo <= 0) return `up to ${hi} ${unit}`
   if (lo === hi) return `about ${lo} ${unit}`
-  return `${lo}–${hi} ${unit}`
+  return `${lo} to ${hi} ${unit}`
+}
+
+/** A guess as a range that never starts at 0: ×0.8 to ×1.2, each end to the nearest whole number.
+    "5 to 7 kg"; "up to 2 kg"; "about 3 kg"; "under 1 kg" when both ends are 0. */
+export function rangeText(n: number, unit: string): string {
+  return endsText(Math.round(n * 0.8), Math.round(n * 1.2), unit) ?? `under 1 ${unit}`
 }
 
 /** Waist lost for this many kilos: 0.7 to 1.0 cm a kilo, in his unit. Left out when unknown or under 1. */
@@ -80,10 +85,8 @@ function waistLine(a: Answers, kg: number): string {
   const inches = a.waistUnit === 'in'
   const per = inches ? 1 / 2.54 : 1
   // The same ×0.8 to ×1.2 guess on the kilos, then 0.7 to 1.0 cm a kilo: the middle of that, as one range
-  const lo = Math.round(kg * 0.8 * 0.7 * per), hi = Math.round(kg * 1.2 * 1.0 * per)
-  if (hi <= 0) return ''
-  const unit = inches ? 'in' : 'cm'
-  return `and ${lo <= 0 ? `up to ${hi} ${unit}` : lo === hi ? `about ${lo} ${unit}` : `${lo}–${hi} ${unit}`} off your waist`
+  const ends = endsText(Math.round(kg * 0.8 * 0.7 * per), Math.round(kg * 1.2 * 1.0 * per), inches ? 'in' : 'cm')
+  return ends ? `and ${ends} off your waist` : ''
 }
 
 /** The day's calories the plan really sets: a made plan's own number (what it was made with, or what he set on the

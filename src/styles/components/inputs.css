@@ -370,7 +370,10 @@
   }
   .date-pick__empty { color: var(--text-muted); }
   .date-pick svg { width: 24px; height: 24px; color: var(--label); }
-  .date-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  .date-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  /* The box you tap to pick a date: its calendar in the tap colour, not the amber the icon has in answer rows.
+     The icon sets its own colour inline, so this has to win over it. */
+  .date-pick--tap svg { color: var(--label) !important; }
   .text-button {
     display: block; width: 100%; padding: 14px 0 4px;
     color: var(--text-muted); font-size: var(--size-16); font-weight: var(--weight-bold); text-align: center;

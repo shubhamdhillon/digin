@@ -176,7 +176,8 @@
   .finish { display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 40px; }
   .finish__flag { width: 132px; height: 132px; object-fit: contain; margin-bottom: 24px; animation: flame-in .5s cubic-bezier(.3, 1.5, .5, 1) both; }
   .finish__lead, .finish__sub { color: var(--text-muted); font-size: var(--size-17); font-weight: var(--weight-regular); }
-  .finish__big { margin: 6px 0 4px; font-size: var(--size-52); font-weight: var(--weight-bold); line-height: 1.05; letter-spacing: -0.02em; color: var(--text); }
+  /* One line, always: too wide at full size, it shrinks to fit (useFitLine in kit.tsx) */
+  .finish__big { align-self: stretch; margin: 6px 0 4px; font-size: var(--size-52); font-weight: var(--weight-bold); line-height: 1.05; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; }
   .finish__why { margin-top: var(--space-4); color: var(--hint); font-size: var(--size-14); font-weight: var(--weight-regular); }
   .finish--small { padding: var(--space-2) 0 var(--space-6); }
   .finish--small .finish__flag { width: 88px; height: 88px; margin-bottom: var(--space-4); }

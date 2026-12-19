@@ -105,6 +105,15 @@ function BurnReveal({ calories, from }: { calories: number; from: number }) {
   )
 }
 
+/** Opens a date field's own picker. Where the browser can't (or refuses, as inside some frames), the field gets focus
+    instead, so typing a date still works. */
+function openPicker(input: HTMLInputElement) {
+  try {
+    if (typeof input.showPicker === 'function') { input.showPicker(); return }
+  } catch { /* not allowed here: fall back to focus */ }
+  input.focus()
+}
+
 /** The pace step: the promise up top, the paces as tiles at the bottom, just above Continue. Each tile is the pace's name
     over what it changes. A tap changes the plan's calories, and the lines with them, straight away. */
 function PaceStep({ a, set }: { a: Answers; set: (p: Partial<Answers>) => void }) {
@@ -164,8 +173,9 @@ const STEPS: Step[] = [
           onPick={v => set({ dateMode: v })}
         />
         {a.dateMode === 'fixed' && (
-          // iPhones draw an empty date box as a blank bar, so we draw our own and lay the real one invisibly on top
-          <label className="date-pick date-pick--under">
+          // iPhones draw an empty date box as a blank bar, so we draw our own and lay the real one invisibly on top.
+          // Desktop Chrome opens its picker only from its own calendar button, so a click (or Enter, Space) opens it here.
+          <label className="date-pick date-pick--under date-pick--tap">
             <span className={a.byDate ? '' : 'date-pick__empty'}>
               {a.byDate ? new Date(`${a.byDate}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Pick a date'}
             </span>
@@ -175,6 +185,8 @@ const STEPS: Step[] = [
               min={new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10)}
               value={a.byDate ?? ''}
               onChange={e => set({ byDate: e.target.value || undefined })}
+              onClick={e => openPicker(e.currentTarget)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPicker(e.currentTarget) } }}
             />
           </label>
         )}
