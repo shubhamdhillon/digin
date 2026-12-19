@@ -300,11 +300,6 @@
   .burn-reveal__num { margin: 4px 0 2px; font-size: 68px; font-weight: var(--weight-bold); line-height: 1.05; letter-spacing: -0.02em; color: var(--text); }
   .burn-reveal__unit { color: var(--text-muted); font-size: var(--size-17); }
 
-  /* The finish promise: the flag, then three centred lines. Regular and bold weights only. */
-  .finish__flag { width: 132px; height: 132px; object-fit: contain; margin-bottom: 24px; animation: flame-in .5s cubic-bezier(.3, 1.5, .5, 1) both; }
-  .finish__lead, .finish__sub { color: var(--text-muted); font-size: var(--size-17); font-weight: var(--weight-regular); }
-  .finish__big { margin: 6px 0 4px; font-size: var(--size-52); font-weight: var(--weight-bold); line-height: 1.05; letter-spacing: -0.02em; color: var(--text); }
-  @media (prefers-reduced-motion: reduce) { .finish__flag { animation: none; } }
   /* Choose your pace: three segments, each its name over its finish */
   .pace-pick { width: 100%; margin-top: 32px; }
   .pace-pick__label { color: var(--text-muted); font-size: var(--size-15); font-weight: var(--weight-regular); margin-bottom: 10px; }

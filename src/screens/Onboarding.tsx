@@ -13,7 +13,7 @@ import {
 import { checkPlan, headline } from '../onboarding/planCheck'
 import { bmr, burnOf } from '../onboarding/plan'
 import PlanCheck from '../components/PlanCheck'
-import flag from '../assets/welcome/flag.webp'
+import { FinishLines } from '../today/kit'
 import { finishOf, type Finish } from '../onboarding/finish'
 import { todayKey } from '../today/log'
 import type { Pace } from '../onboarding/answers'
@@ -102,19 +102,6 @@ function BurnReveal({ calories, from }: { calories: number; from: number }) {
       <p className="burn-reveal__lead">Your body burns about</p>
       <h1 className="burn-reveal__num" data-done={done} aria-live="polite">{shown.toLocaleString('en-IN')}</h1>
       <p className="burn-reveal__unit">calories a day</p>
-    </div>
-  )
-}
-
-/** The promise, laid out like the burn screen: the flag, then three centred lines. children: the pace control. */
-function FinishReveal({ f, children }: { f: Finish; children?: ReactNode }) {
-  return (
-    <div className="burn-reveal finish">
-      <img className="finish__flag" src={flag} alt="" />
-      <p className="finish__lead">{f.lead}</p>
-      <h1 className="finish__big">{f.big}</h1>
-      {f.sub && <p className="finish__sub">{f.sub}</p>}
-      {children}
     </div>
   )
 }
@@ -437,7 +424,7 @@ const STEPS: Step[] = [
     ready: () => true,
     body: (a, set) => {
       const f = finishOf(a, todayKey())
-      return f ? <FinishReveal f={f}><PacePick f={f} pace={a.pace ?? 'steady'} onPick={p => set({ pace: p })} /></FinishReveal> : null
+      return f ? <FinishLines f={f}><PacePick f={f} pace={a.pace ?? 'steady'} onPick={p => set({ pace: p })} /></FinishLines> : null
     },
   },
   {
@@ -481,15 +468,15 @@ const STEPS: Step[] = [
     when: a => !!a.goal && a.goal !== 'steady' && a.goal !== 'better',
     title: () => 'Your finish',
     ready: () => true,
-    body: a => { const f = finishOf(a, todayKey()); return f ? <FinishReveal f={f} /> : null },
+    body: a => { const f = finishOf(a, todayKey()); return f ? <FinishLines f={f} /> : null },
   },
 ]
 
 /** One setup question (title, help line, and its options), so the You page asks it again in a sheet exactly as setup does */
 // eslint-disable-next-line react/only-export-components
-export function setupQuestion(id: string): Pick<Step, 'title' | 'help' | 'body'> | null {
+export function setupQuestion(id: string): Pick<Step, 'title' | 'help' | 'body' | 'ready'> | null {
   const s = STEPS.find(x => x.id === id)
-  return s ? { title: s.title, help: s.help, body: s.body } : null
+  return s ? { title: s.title, help: s.help, body: s.body, ready: s.ready } : null
 }
 
 const FURTHEST = 'disc.setup.furthest'

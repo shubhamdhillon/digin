@@ -1,7 +1,8 @@
 /* The You page's sheets: change an answer (with what it changes), why a number is what it is, feedback, and the check before signing out. */
 import { useState, type ReactNode } from 'react'
 import { Sheet, SheetHead } from './Sheet'
-import { Chips, MainButton, NumberStep, QuietLine, QuietLink, SecondButton, TypingBar } from './kit'
+import { Chips, FinishLines, MainButton, NumberStep, QuietLine, QuietLink, SecondButton, TypingBar } from './kit'
+import { dateDraft, finishOf, keepText } from '../onboarding/finish'
 import { setupQuestion } from '../screens/Onboarding'
 import { useVisibleArea } from '../lib/viewport'
 import type { Answers } from '../onboarding/answers'
@@ -41,6 +42,7 @@ export function EditSheet({ a, id, start, keep, nowKg, onClose, onSave }: {
   const num = NUMBERS[id]
   const first = (): Answers => {
     if (keep) return { ...a, ...keep }
+    if (id === 'date') return dateDraft(a)
     if (!num) return a
     const lo = num.min(a)
     const open = start ?? (num.key === 'target' ? a.target ?? (a.goal === 'muscle' ? nowKg + 3 : nowKg - 5) : a[num.key])
@@ -89,8 +91,24 @@ export function EditSheet({ a, id, start, keep, nowKg, onClose, onSave }: {
     <Sheet onClose={onClose} label={title} area={area}>
       <SheetHead title={title} line={line} />
       {body}
-      <MainButton onClick={() => onSave(patch)} disabled={!valid}>Save</MainButton>
+      {/* A setup question can be saved only once it's answered, as in setup. The finish shows its result before saving. */}
+      <MainButton onClick={() => onSave(patch)} disabled={!valid || (q ? !q.ready(draft) : false)}>{id === 'date' ? 'Continue' : 'Save'}</MainButton>
       {id === 'target' && a.target !== undefined && !typing && <QuietLink onClick={() => onSave({ target: undefined })}>Remove goal weight</QuietLink>}
+    </Sheet>
+  )
+}
+
+/** After Continue on the finish question: the new promise, before it's saved. Keep closes and changes nothing. */
+export function FinishSheet({ a, next, today, onClose, onSave }: {
+  a: Answers; next: Answers; today: string; onClose: () => void; onSave: () => void
+}) {
+  const f = finishOf(next, today)
+  return (
+    <Sheet onClose={onClose} label="Your new finish">
+      <SheetHead title="Your new finish" />
+      {f && <FinishLines f={f} small />}
+      <MainButton onClick={onSave}>Save</MainButton>
+      <SecondButton onClick={onClose}>{keepText(a, today)}</SecondButton>
     </Sheet>
   )
 }

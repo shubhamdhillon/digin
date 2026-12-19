@@ -2,7 +2,7 @@
    pace moving only the date, and a fixed date that never moves. */
 import { describe, expect, test } from 'vitest'
 import { defaultAnswers, type Answers } from './answers'
-import { finishOf, weeklyOf, whenText, withFinish } from './finish'
+import { dateDraft, dateModeOf, finishOf, keepText, sameFinishAnswer, weeklyOf, whenText, withFinish } from './finish'
 import { addDays, daysBetween } from '../today/log'
 
 const TODAY = '2026-12-19'
@@ -143,5 +143,73 @@ describe('dates in words', () => {
   test('the year only when it is more than 11 months away', () => {
     expect(whenText('2027-11-15', TODAY, false)).toBe('mid November')
     expect(whenText('2028-03-15', TODAY, false)).toBe('mid March 2028')
+  })
+})
+
+describe('the why line', () => {
+  const kgWeek = (n: number) => (Math.round(n * 10) / 10).toFixed(1)
+
+  test('lose fat, the app picks, a made plan: the pace he chose', () => {
+    expect(finishOf(pick({ planSource: 'make', pace: 'steady' }), TODAY)!.why).toBe('At a steady pace, about 0.7 kg a week')
+    expect(finishOf(pick({ planSource: 'make', pace: 'easy' }), TODAY)!.why).toBe('At an easy pace, about 0.5 kg a week')
+    expect(finishOf(pick({ planSource: 'make', pace: 'hard' }), TODAY)!.why).toBe('At a hard pace, about 0.9 kg a week')
+  })
+
+  test("lose fat, a fixed date or an uploaded plan: the plan's own pace", () => {
+    const a = fixed()
+    expect(finishOf(a, TODAY)!.why).toBe(`At your plan's pace, about ${kgWeek(weeklyOf(a))} kg a week`)
+    expect(finishOf(pick(), TODAY)!.why).toBe(`At your plan's pace, about ${kgWeek(weeklyOf(pick()))} kg a week`)
+    expect(finishOf(fixed({ planSource: 'make', pace: 'hard' }), TODAY)!.why).toMatch(/^At your plan's pace, about \d\.\d kg a week$/)
+  })
+
+  test('lose fat and build muscle, build muscle: 0.25% to 0.5% of his weight a week', () => {
+    // 90 kg: 0.225 to 0.45
+    expect(finishOf(person({ goal: 'recomp', dateMode: 'pick' }), TODAY)!.why).toBe('About 0.2–0.5 kg a week')
+    expect(finishOf(person({ goal: 'muscle', dateMode: 'pick', weight: 60 }), TODAY)!.why).toBe('About 0.2–0.3 kg a week')
+  })
+
+  test('one number when the ends meet', () => {
+    // 20 kg: 0.05 to 0.1 a week. Both read 0.1 (a rate never reads below 0.1), so one number
+    expect(finishOf(person({ goal: 'muscle', dateMode: 'pick', weight: 20 }), TODAY)!.why).toBe('About 0.1 kg a week')
+  })
+
+  test("no why line for a plan that doesn't cut, or someone already at a healthy weight", () => {
+    expect(finishOf(fixed({ myCalories: 3600 }), TODAY)!.why).toBe('')
+    expect(finishOf(pick({ myCalories: 3600 }), TODAY)!.why).toBe('')
+    expect(finishOf(pick({ weight: 57.5 }), TODAY)!.why).toBe('')
+  })
+})
+
+describe("the You page's finish question", () => {
+  const old = person({ byDate: DATE })   // an older account: a date and no answer saved
+
+  test("an older account with only a date opens with 'Yes, I have a date' ticked and its date shown", () => {
+    expect(old.dateMode).toBeUndefined()
+    expect(dateModeOf(old)).toBe('fixed')
+    expect(dateDraft(old)).toMatchObject({ dateMode: 'fixed', byDate: DATE })
+    expect(dateDraft(pick()).dateMode).toBe('pick')
+    // ...and the maths reads it the same way
+    expect(finishOf(old, TODAY)!.lead).toBe('By 14 March, you can lose')
+    // Setup itself stays empty until he answers
+    expect(dateModeOf(person())).toBeUndefined()
+  })
+
+  test('the same answer again is nothing changed: no new finish is shown', () => {
+    expect(sameFinishAnswer(old, { dateMode: 'fixed', byDate: DATE })).toBe(true)
+    expect(sameFinishAnswer(pick({ byDate: '2027-04-15' }), { dateMode: 'pick' })).toBe(true)
+    expect(sameFinishAnswer(old, { dateMode: 'fixed', byDate: '2027-04-01' })).toBe(false)
+    expect(sameFinishAnswer(old, { dateMode: 'pick' })).toBe(false)
+    expect(sameFinishAnswer(pick(), { dateMode: 'fixed', byDate: DATE })).toBe(false)
+  })
+
+  test('Keep names the finish as it is worded now, and keeping it leaves the saved answers as they were', () => {
+    expect(keepText(old, TODAY)).toBe('Keep 14 March')
+    const picked = withFinish(pick(), TODAY)
+    expect(keepText(picked, TODAY)).toBe(`Keep ${whenText(picked.byDate!, TODAY, false)}`)
+    expect(keepText(picked, TODAY)).toMatch(/^Keep (early|mid|late) /)
+    // Working out the new finish to show it saves nothing: what he has stays as it was
+    const before = JSON.stringify(picked)
+    finishOf(withFinish({ ...picked, dateMode: 'fixed', byDate: DATE }, TODAY), TODAY)
+    expect(JSON.stringify(picked)).toBe(before)
   })
 })

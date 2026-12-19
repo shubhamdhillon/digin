@@ -3,11 +3,32 @@
   - SheetHeader: icon, title, and the number on the right (or "Calculating"), with a quiet line under it.
   - FoodRow and RemovedRow: rows straight on the sheet, with the dot, cross or arrow, spinner, number or mark.
   - TypingBar: the one field, on top of the keyboard, with outlined suggestion chips and a note line above it.
+  - FinishLines: the finish promise, the same in setup and on the You page.
   - MainButton and QuietLink: one filled button per sheet; every other choice is a quiet text link.
   The behaviour behind them (useOnline, useTapAway, useRemoved, withRemoved) is in kitHooks.tsx.
   Styles in styles/components/kit.css.
 */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import flag from '../assets/welcome/flag.webp'
+import type { Finish } from '../onboarding/finish'
+
+/* ---------- The finish ---------- */
+
+/** The finish promise: the flag, then three centred lines (the third left out when empty), and the why line in the
+    faintest colour. One piece for setup's finish and pace steps and the You page's "Your new finish" sheet.
+    small: the smaller flag, for a sheet. children: under the lines (setup's pace control). */
+export function FinishLines({ f, small = false, children }: { f: Finish; small?: boolean; children?: ReactNode }) {
+  return (
+    <div className={`finish${small ? ' finish--small' : ''}`}>
+      <img className="finish__flag" src={flag} alt="" />
+      <p className="finish__lead">{f.lead}</p>
+      <p className="finish__big">{f.big}</p>
+      {f.sub && <p className="finish__sub">{f.sub}</p>}
+      {f.why && <p className="finish__why">{f.why}</p>}
+      {children}
+    </div>
+  )
+}
 
 /* ---------- Header ---------- */
 
