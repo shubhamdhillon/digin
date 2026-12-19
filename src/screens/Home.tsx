@@ -42,9 +42,9 @@ import { addedText, addWater, fixSizes, forgetLast, forgetWaterLast, noteAdd, re
 import { ICON, NAV } from '../today/palette'
 import { YouView } from '../today/YouView'
 import { sameFinishAnswer, withFinish } from '../onboarding/finish'
-import { ConfirmSheet, PaceRemake, PaceSheet, FinishSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
+import { ConfirmSheet, PaceSheet, RemakeLayer, FinishSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
 import {
-  applyAnswers, drift as driftOf, markOf, paceAnswers, paceConfirmRows, planMoves, samePace, savedToast, saveBeforeSignOut, unsavedCount,
+  applyAnswers, drift as driftOf, markOf, paceAnswers, paceConfirmRows, planMoves, remakeNeeded, samePace, savedToast, saveBeforeSignOut, unsavedCount,
   type RowId, type SyncMark, type Tile,
 } from '../today/you'
 import type { Pace } from '../onboarding/answers'
@@ -166,8 +166,9 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
   const [tab, setTab] = useState<Tab>('today')
   // The You page slides in over the tab it was opened from, and goes back to it
   const [you, setYou] = useState(false)
-  /** A new pace's plan being made, over the You page */
-  const [remaking, setRemaking] = useState<Pace | null>(null)
+  /** The meals being made again over the You page: for these answers (a new pace, or calories past the meals), with the
+      drift card's weight if that's where the change came from */
+  const [remaking, setRemaking] = useState<{ at: Answers; start?: number } | null>(null)
   const [me, setMe] = useState(() => { try { return localStorage.getItem(NAME(who)) ?? '' } catch { return '' } })
   useEffect(() => {
     supabase?.auth.getSession().then(({ data }) => {
@@ -682,14 +683,19 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
       case 'you-confirm': {
         const { row, patch, start } = sheet
         return <ConfirmSheet a={a} next={nextAnswers(row, patch)} id={row} onClose={close}
-          onUpdate={() => finishSave(nextAnswers(row, patch), start)} onCancel={() => setSheet({ kind: 'you-edit', row, keep: patch, start })} />
+          onUpdate={() => {
+            // Calories that moved past the meals make them again first; otherwise it saves straight away
+            const next = nextAnswers(row, patch)
+            if (remakeNeeded(a, next, today)) { setRemaking({ at: next, start }); close() }
+            else finishSave(next, start)
+          }} onCancel={() => setSheet({ kind: 'you-edit', row, keep: patch, start })} />
       }
       case 'you-pace':
         return <PaceSheet a={a} today={today} onClose={close} onContinue={continuePace} />
       case 'you-pace-confirm': {
         const next = paceAnswers(a, sheet.pace, today)
         return <ConfirmSheet a={a} next={next} id="pace" rows={paceConfirmRows(a, next, today)} onClose={close}
-          onUpdate={() => { setRemaking(sheet.pace); close() }} onCancel={close} />
+          onUpdate={() => { setRemaking({ at: next }); close() }} onCancel={close} />
       }
       case 'you-why':
         return <WhySheet a={a} tile={sheet.tile} onClose={close} onRow={row => setSheet(row === 'pace' ? { kind: 'you-pace' } : { kind: 'you-edit', row })} />
@@ -741,8 +747,8 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
         </div>
       )}
       {you && remaking && (
-        <PaceRemake a={a} pace={remaking} today={today}
-          onDone={next => { setRemaking(null); finishSave(next) }} onBack={() => setRemaking(null)} />
+        <RemakeLayer at={remaking.at}
+          onDone={next => { const start = remaking.start; setRemaking(null); finishSave(next, start) }} onBack={() => setRemaking(null)} />
       )}
 
       <nav className="nav" aria-label="Main">

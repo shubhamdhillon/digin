@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { madeFor, makeError, makePlan, makeTargets } from '../lib/makePlan'
+import { remakeFor } from '../today/you'
 import type { ReadPlanResult } from '../lib/readPlan'
 import type { Answers } from '../onboarding/answers'
 
@@ -48,6 +49,28 @@ export function PlanMaking({ a, set, go }: { a: Answers; set: Set; go: Go }) {
   }, [attempt])
 
   return <MakingScreen error={error} onRetry={() => { setError(''); setAttempt(n => n + 1) }} onBack={go.back} />
+}
+
+/** Setup's plan check, when his chosen calories no longer fit the meals just made: the meals made again for that number,
+    with the making screen. Only the meals are taken (withRemadePlan). Made, it saves them with his number; Go back
+    (after an error) keeps everything as it was, his number included. */
+export function MealsRemake({ a, calories, set, onDone }: { a: Answers; calories: number; set: Set; onDone: () => void }) {
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let gone = false
+    const wait = new Promise(r => setTimeout(r, 2400))
+    const at: Answers = { ...paced(a), myCalories: calories }
+    Promise.all([remakeFor(at, x => makePlan(x, 0, calories)), wait]).then(([next]) => {
+      if (gone) return
+      set({ myCalories: calories, planDetail: next.planDetail, planFound: next.planFound, planMadeFor: next.planMadeFor })
+      onDone()
+    }).catch(e => { if (!gone) setError(makeError(e)) })
+    return () => { gone = true }
+    // Runs once per attempt, with the answers on screen when it starts
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt])
+  return <MakingScreen error={error} onRetry={() => { setError(''); setAttempt(n => n + 1) }} onBack={onDone} />
 }
 
 /** The screen while a plan is made: the page picture, "Making your plan" and a line that changes. On an error, the

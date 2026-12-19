@@ -13,7 +13,7 @@ import { DAY_NAME, WEEKDAYS, type Weekday } from './plan'
 import { MAX_KG, MIN_KG, readKg } from './weight'
 import { AnswerRow } from './YouView'
 import {
-  confirmLine, confirmRows, feedbackError, kgText, lowestTarget, olderPlan, PACE_LINE, paceSheetKind, remakeForPace, onlyKeys, ROWS, tileWhy, trainingDays, withTrainingDays,
+  confirmLine, confirmRows, feedbackError, kgText, lowestTarget, olderPlan, PACE_LINE, paceSheetKind, remakeFor, onlyKeys, ROWS, tileWhy, trainingDays, withTrainingDays,
   type Effect, type RowId, type Tile,
 } from './you'
 
@@ -145,17 +145,16 @@ export function PaceSheet({ a, today, onClose, onContinue }: {
   )
 }
 
-/** The plan made again at a new pace, over the whole You page: the making screen setup shows. Made, it hands back the
-    new answers; Go back (after an error) leaves everything as it was. */
-export function PaceRemake({ a, pace, today, onDone, onBack }: {
-  a: Answers; pace: Pace; today: string; onDone: (next: Answers) => void; onBack: () => void
-}) {
+/** The plan's meals made again for these answers (a new pace, or a change that moved the calories past the meals), over
+    the whole You page: the making screen setup shows. Made, it hands back the new answers; Go back (after an error)
+    leaves everything as it was. */
+export function RemakeLayer({ at, onDone, onBack }: { at: Answers; onDone: (next: Answers) => void; onBack: () => void }) {
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let gone = false
     const wait = new Promise(r => setTimeout(r, 2400))   // long enough to see what is happening
-    Promise.all([remakeForPace(a, pace, today, makePlan), wait])
+    Promise.all([remakeFor(at, a => makePlan(a, 0, a.myCalories)), wait])
       .then(([next]) => { if (!gone) onDone(next) })
       .catch(e => { if (!gone) setError(makeError(e)) })
     return () => { gone = true }

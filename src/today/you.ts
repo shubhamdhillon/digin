@@ -6,8 +6,8 @@ import { buildPlan, burnOf, fmtLitres, noCutOf } from '../onboarding/plan'
 import { lowestHealthy, type Answers, type Goal, type Pace, type Steps, type Workday } from '../onboarding/answers'
 import { madeAnswers, madeFor, makeTargets, pacesFor } from '../lib/makePlan'
 import type { ReadPlanResult } from '../lib/readPlan'
-import { fmtTime, workoutWeek, WEEKDAYS, DAY_NAME, type Weekday } from './plan'
-import { addDays, todayKey, type Journal } from './log'
+import { dayPlan, fmtTime, workoutWeek, WEEKDAYS, DAY_NAME, type Weekday } from './plan'
+import { addDays, todayKey, weekdayOf, type Journal } from './log'
 import { dateModeOf, finishOf, paceName, paceOptions, pickedPace, whenText } from '../onboarding/finish'
 
 /** The app's version, "0.12", from package.json */
@@ -84,9 +84,14 @@ export function planMoves(a: Answers, b: Answers): Move[] {
 }
 
 /** The confirm sheet's rows: each number that moves, the meals on a made plan, and the finish date (unless that's what changed) */
-export function confirmRows(a: Answers, b: Answers): Effect[] {
+export function confirmRows(a: Answers, b: Answers, today = todayKey()): Effect[] {
   const rows: Effect[] = planMoves(a, b).map(m => ({ label: m.label, value: `${m.from} → ${m.to}` }))
-  if (made(a)) rows.push({ label: 'Meals', value: 'Stay as they are' })
+  if (made(a)) {
+    // Made again when the new calories don't fit them; "Stay" only ever when they do. (Calories that didn't move with
+    // meals already off from before: nothing is made again, and nothing is said.)
+    if (remakeNeeded(a, b, today)) rows.push({ label: 'Meals', value: `Made again to fit ${fmt(caloriesOf(b))} cal` })
+    else if (mealsFit(b, today)) rows.push({ label: 'Meals', value: 'Stay as they are (they still fit)' })
+  }
   if (b.byDate && a.byDate === b.byDate) rows.push({ label: 'Finish date', value: `Stays ${dayText(b.byDate)}` })
   return rows
 }
@@ -356,7 +361,7 @@ export function paceAnswers(a: Answers, pace: Pace, today: string): Answers {
 export function paceConfirmRows(a: Answers, next: Answers, today: string): Effect[] {
   const rows: Effect[] = [
     { label: 'Daily calories', value: `${fmt(a.myCalories ?? planNumbers(a).calories)} → ${fmt(next.myCalories ?? planNumbers(next).calories)}` },
-    { label: 'Meals', value: 'Made again to fit' },
+    { label: 'Meals', value: `Made again to fit ${fmt(caloriesOf(next))} cal` },
   ]
   const was = finishOf(a, today), now = finishOf(next, today)
   if (!was || !now) return rows
@@ -385,8 +390,34 @@ export function withRemadePlan(at: Answers, r: ReadPlanResult): Answers {
 /** A new pace, start to end: the answers at that pace, the plan made again, its meals taken. If making fails it throws,
     and nothing he has changes. make: the plan maker (makePlan), passed in so this can be tested. */
 export async function remakeForPace(a: Answers, pace: Pace, today: string, make: (a: Answers) => Promise<ReadPlanResult>): Promise<Answers> {
-  const at = paceAnswers(a, pace, today)
+  return remakeFor(paceAnswers(a, pace, today), make)
+}
+
+/** The plan made again for these answers, taking only its meals. Throws if making fails, and nothing he has changes. */
+export async function remakeFor(at: Answers, make: (a: Answers) => Promise<ReadPlanResult>): Promise<Answers> {
   return withRemadePlan(at, await make(at))
+}
+
+/* ---------- Meals that follow the calories ---------- */
+
+/** How far the meals may be from the day's calories and still fit */
+export const MEALS_SLACK = 100
+const caloriesOf = (a: Answers) => a.myCalories ?? planNumbers(a).calories
+
+/** The plan's meals added up, as the day counts them: each meal's middle calories, and meals with no number share out
+    what's left of the day's calories */
+export function mealsTotal(a: Answers, today = todayKey()): number {
+  return dayPlan(a, weekdayOf(today)).meals.reduce((s, m) => s + m.kcal, 0)
+}
+
+/** A made plan's meals fit its daily calories: no more than 100 apart. An uploaded plan's always do (they're never made). */
+export function mealsFit(a: Answers, today = todayKey()): boolean {
+  return !made(a) || Math.abs(caloriesOf(a) - mealsTotal(a, today)) <= MEALS_SLACK
+}
+
+/** A You-page change makes the meals again: a made plan whose daily calories moved, to where its meals no longer fit */
+export function remakeNeeded(a: Answers, b: Answers, today = todayKey()): boolean {
+  return made(a) && caloriesOf(a) !== caloriesOf(b) && !mealsFit(b, today)
 }
 
 /* ---------- Feedback ---------- */
