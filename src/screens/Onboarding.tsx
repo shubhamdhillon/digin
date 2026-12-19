@@ -5,7 +5,8 @@ import { OptionRows, toggle, type Option } from '../components/inputs/Options'
 import Wheel, { range } from '../components/inputs/Wheel'
 import { PlanReading, PlanUpload } from '../components/PlanUpload'
 import PlanResult from '../components/PlanResult'
-import { MakeAgain, PlanMaking } from '../components/PlanMake'
+import { MakeAgain, MealsRemake, PlanMaking } from '../components/PlanMake'
+import { mealsFit } from '../today/you'
 import { I } from '../components/icons'
 import {
   loadAnswers, saveAnswers, type Answers, type Diet, type Experience, type Goal, type Health, type Sex, type Steps, type Workday,
@@ -132,6 +133,17 @@ function PaceStep({ a, set }: { a: Answers; set: (p: Partial<Answers>) => void }
       <FinishLines f={{ ...f, why: '' }} pace />
       <PaceTiles tiles={paceTiles(a, today)} picked={picked} onPick={p => set({ pace: p })} />
     </div>
+  )
+}
+
+/** The plan check. On a made plan, a number he chooses that's more than 100 from the meals' total makes the meals again
+    for it (the making screen, then back to the check); within 100, the meals stay and only the number changes. */
+function CheckStep({ a, set }: { a: Answers; set: (p: Partial<Answers>) => void }) {
+  const [remake, setRemake] = useState<number | null>(null)
+  if (remake !== null) return <MealsRemake a={a} calories={remake} set={set} onDone={() => setRemake(null)} />
+  return (
+    <PlanCheck checks={planChecks(a)} calories={a.myCalories}
+      onUse={n => (mealsFit({ ...a, myCalories: n }) ? set({ myCalories: n }) : setRemake(n))} />
   )
 }
 
@@ -454,7 +466,7 @@ const STEPS: Step[] = [
     id: 'check', section: 3,
     title: a => headline(planChecks(a)),
     ready: () => true,
-    body: (a, set) => <PlanCheck checks={planChecks(a)} calories={a.myCalories} onUse={n => set({ myCalories: n })} />,
+    body: (a, set) => <CheckStep a={a} set={set} />,
   },
   {
     id: 'finish', section: 3, result: true,

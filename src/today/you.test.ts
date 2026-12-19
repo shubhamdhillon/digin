@@ -6,7 +6,7 @@ import { stampJournal } from './merge'
 import { emptyDay, withDay, type Journal } from './log'
 import {
   applies, applyAnswers, confirmLine, confirmRows, drift, feedbackError, GROUPS, kgLeft, markOf, PACE_LINE, paceAnswers, paceConfirmRows,
-  paceSheetKind, planMoves, planNumbers, remakeForPace, rowValue, samePace, savedToast, saveBeforeSignOut, unsavedCount, withTrainingDays,
+  mealsFit, mealsTotal, paceSheetKind, planMoves, planNumbers, remakeFor, remakeForPace, remakeNeeded, rowValue, samePace, savedToast, saveBeforeSignOut, unsavedCount, withTrainingDays,
 } from './you'
 import type { ReadPlanResult } from '../lib/readPlan'
 import { coachOf, coachOn, entryOf, withPlanEntry, WEEKDAYS } from './plan'
@@ -41,7 +41,7 @@ describe('saving an answer: confirm only when a plan number moves', () => {
 
   test('the confirm sheet keeps the meals on a made plan and the finish date as it is', () => {
     const a = madePlan()
-    expect(rowOf(a, { weight: 92 }, 'Meals')).toBe('Stay as they are')
+    expect(rowOf(a, { weight: 92 }, 'Meals')).toBe('Stay as they are (they still fit)')
     expect(rowOf(a, { weight: 92 }, 'Finish date')).toBe('Stays 14 March')
     expect(confirmLine(applyAnswers(a, { weight: 92 }), 'weight')).toBe('Your weight changes to 92 kg. This is what moves from today.')
     expect(confirmLine(applyAnswers(a, withTrainingDays(a, ['mon', 'wed'])), 'days')).toBe('Your training days change to 2 a week. This is what moves from today.')
@@ -244,7 +244,7 @@ describe('a new pace', () => {
     const a = pacedPlan()
     const pick = paceConfirmRows(a, paceAnswers(a, 'hard', TODAY), TODAY)
     expect(pick.map(r => r.label)).toEqual(['Daily calories', 'Meals', 'Finish date', 'Goal'])
-    expect(pick[1].value).toBe('Made again to fit')
+    expect(pick[1].value).toBe(`Made again to fit ${paceAnswers(a, 'hard', TODAY).myCalories!.toLocaleString('en-IN')} cal`)
     expect(pick[2].value).toMatch(/^(early|mid|late) [A-Z][a-z]+ → (early|mid|late) [A-Z][a-z]+$/)
     expect(pick[3].value).toMatch(/^Stays \d+ kg$/)
     const fixed = pacedPlan({ dateMode: 'fixed', byDate: '2027-03-14' })
@@ -319,5 +319,84 @@ describe('feedback', () => {
   test('only offline is it about the internet', () => {
     expect(feedbackError(false)).toBe("Couldn't send. Check your internet.")
     expect(feedbackError(true)).toBe("Couldn't send. Try again in a minute.")
+  })
+})
+
+/* ---------- Meals that follow the calories ---------- */
+
+describe('meals follow the calories', () => {
+  const TODAY = '2026-12-19'
+  const meal = (name: string, kcal: number) =>
+    ({ name, anchor: 'unknown' as const, time: '13:00', items: [`${name} as planned`], calories: [kcal, kcal] as [number, number], estimated: false, soft: false, options: [] })
+  const WEEK = [
+    { day: 'mon' as const, focus: 'Push', rest: false }, { day: 'tue' as const, rest: true }, { day: 'wed' as const, focus: 'Pull', rest: false },
+    { day: 'thu' as const, rest: true }, { day: 'fri' as const, focus: 'Legs', rest: false }, { day: 'sat' as const, rest: true }, { day: 'sun' as const, rest: true },
+  ]
+  /** A made plan whose two meals add up to exactly its daily calories */
+  const fitted = (more: Partial<Answers> = {}): Answers => {
+    const a = madePlan({ myWorkoutDays: 3, planDetail: { meals: [], rules: [], workout: WEEK }, ...more })
+    const half = a.myCalories! / 2
+    return { ...a, planDetail: { meals: [meal('Lunch', half), meal('Dinner', half)], rules: ['old rule'], workout: WEEK } }
+  }
+  const made: ReadPlanResult = {
+    notAPlan: false, estimated: false, summary: 'Made again',
+    meals: [meal('New lunch', 900), meal('New dinner', 900)], rules: ['new rule'],
+    workout: WEEKDAYS.map(day => ({ day, focus: 'Everything', rest: false })), protein: 999, workoutDays: 7,
+  }
+
+  test("the meals' total is what the day counts", () => {
+    const a = fitted()
+    expect(mealsTotal(a, TODAY)).toBe(a.myCalories)
+    expect(mealsFit(a, TODAY)).toBe(true)
+  })
+
+  test('calories moved more than 100 from the meals: made again, and only the meals change', async () => {
+    const a = fitted()
+    const next = applyAnswers(a, { workday: 'feet', steps: 'lots' })
+    expect(Math.abs(next.myCalories! - mealsTotal(next, TODAY))).toBeGreaterThan(100)
+    expect(remakeNeeded(a, next, TODAY)).toBe(true)
+    expect(confirmRows(a, next, TODAY)).toContainEqual({ label: 'Meals', value: `Made again to fit ${next.myCalories!.toLocaleString('en-IN')} cal` })
+    const b = await remakeFor(next, async () => made)
+    expect(b.planDetail!.meals.map(m => m.name)).toEqual(['New lunch', 'New dinner'])
+    expect(b.planDetail!.rules).toEqual(['new rule'])
+    // Nothing else moves past what the change itself moved
+    const n0 = planNumbers(next), n1 = planNumbers(b)
+    expect(n1).toEqual(n0)
+    expect(b.planDetail!.workout).toEqual(WEEK)
+    for (const k of ['myCalories', 'myProtein', 'myWorkoutDays', 'startKg', 'target', 'byDate', 'weight'] as const) expect(b[k]).toEqual(next[k])
+  })
+
+  test('100 or less: the meals stay, and the row says they still fit', () => {
+    const a = fitted()
+    // A plan whose calories move by 50: still within 100 of the meals
+    const next = { ...applyAnswers(a, { gymTime: 18 * 60 }), myCalories: a.myCalories! + 50 }
+    expect(remakeNeeded(a, next, TODAY)).toBe(false)
+    expect(confirmRows(a, next, TODAY)).toContainEqual({ label: 'Meals', value: 'Stay as they are (they still fit)' })
+    // ...and never "Stay as they are" when they don't fit
+    const far = { ...next, myCalories: a.myCalories! + 300 }
+    expect(confirmRows(a, far, TODAY).find(r => r.label === 'Meals')?.value).toMatch(/^Made again to fit /)
+  })
+
+  test('a remake that fails keeps the old plan', async () => {
+    const a = fitted()
+    const next = applyAnswers(a, { workday: 'feet', steps: 'lots' })
+    const before = JSON.stringify(a)
+    await expect(remakeFor(next, async () => { throw new Error('busy') })).rejects.toThrow('busy')
+    expect(JSON.stringify(a)).toBe(before)
+  })
+
+  test('uploaded plans never remake', () => {
+    const up = uploadedPlan({ planDetail: { meals: [meal('Lunch', 500), meal('Dinner', 500)], rules: [], workout: WEEK } })
+    const next = { ...up, myCalories: 2600 }
+    expect(mealsFit(next, TODAY)).toBe(true)
+    expect(remakeNeeded(up, next, TODAY)).toBe(false)
+    expect(confirmRows(up, next, TODAY).some(r => r.label === 'Meals')).toBe(false)
+  })
+
+  test("setup's plan check: a chosen number more than 100 from the meals makes them again; within 100 they stay", () => {
+    const a = fitted()
+    expect(mealsFit({ ...a, myCalories: a.myCalories! - 100 }, TODAY)).toBe(true)
+    expect(mealsFit({ ...a, myCalories: a.myCalories! - 150 }, TODAY)).toBe(false)
+    expect(mealsFit({ ...a, myCalories: a.myCalories! + 101 }, TODAY)).toBe(false)
   })
 })

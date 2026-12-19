@@ -62,8 +62,11 @@ export function makeTargets(a: Answers): { calories: number; protein: number } {
   return { calories, protein }
 }
 
-export async function makePlan(a: Answers, again = 0): Promise<ReadPlanResult> {
-  const { calories, protein } = makeTargets(a)
+/** calories: the day's calories to make the meals for, when they aren't the worked-out ones (his own number from the
+    plan check, or a change on the You page) */
+export async function makePlan(a: Answers, again = 0, forCalories?: number): Promise<ReadPlanResult> {
+  const { protein } = makeTargets(a)
+  const calories = forCalories ?? makeTargets(a).calories
   const body = {
     calories, protein,
     diet: a.diet ?? 'veg', goal: a.goal ?? 'steady', sex: a.sex ?? 'unsaid', age: a.age, weight: a.weight,
