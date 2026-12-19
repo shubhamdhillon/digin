@@ -5,6 +5,7 @@
   - TypingBar: the one field, on top of the keyboard, with outlined suggestion chips and a note line above it.
   - FinishLines: the finish promise, the same in setup and on the You page.
   - MainButton and QuietLink: one filled button per sheet; every other choice is a quiet text link.
+  - ReadingField, Readings, Tags, LineField, ResultRow: the tape check's typed readings, reminders, names and result.
   The behaviour behind them (useOnline, useTapAway, useRemoved, withRemoved) is in kitHooks.tsx.
   Styles in styles/components/kit.css.
 */
@@ -324,6 +325,95 @@ export function NavRow({ icon, label, value, hint, disabled, onClick }: {
       <span className="kit-navrow__caret">{ChevronIcon()}</span>
     </button>
   )
+}
+
+/* ---------- Readings (the tape check) ---------- */
+
+/**
+ * One typed reading in a box, its label above ("First") and its unit inside. Starts as it's given (empty for a new
+ * reading), on the decimal keyboard; never snapped. allow: what may be typed at all (a partial number).
+ * step: − and + beside it that move the number by that much, off while it's empty (a lift's weight).
+ */
+export function ReadingField({ label, unit, value, allow, onChange, step, disabled, numeric = 'decimal', autoFocus }: {
+  label: string; unit?: string; value: string; allow: RegExp; onChange: (v: string) => void
+  step?: number; disabled?: boolean; numeric?: 'decimal' | 'numeric'; autoFocus?: boolean
+}) {
+  const n = Number(value.replace(',', '.'))
+  const has = value.trim() !== '' && Number.isFinite(n)
+  const nudge = (by: number) => onChange(String(Math.max(0, Math.round((n + by) * 100) / 100)))
+  const box = (
+    <span className={`kit-read__box${disabled ? ' is-off' : ''}`}>
+      <input inputMode={numeric} enterKeyHint="done" aria-label={label} value={disabled ? '' : value} disabled={disabled} autoFocus={autoFocus}
+        onChange={ev => { if (allow.test(ev.target.value)) onChange(ev.target.value) }}
+        onKeyDown={ev => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur() }} />
+      {unit && <small>{unit}</small>}
+    </span>
+  )
+  return (
+    <label className="kit-read">
+      <span className="kit-read__label">{label}</span>
+      {step ? (
+        <span className="kit-read__step">
+          <button type="button" className="kit-read__btn" aria-label={`Less, ${step} ${unit ?? ''}`} disabled={disabled || !has || n - step < 0} onClick={() => nudge(-step)}>−</button>
+          {box}
+          <button type="button" className="kit-read__btn" aria-label={`More, ${step} ${unit ?? ''}`} disabled={disabled || !has} onClick={() => nudge(step)}>+</button>
+        </span>
+      ) : box}
+    </label>
+  )
+}
+
+/** Readings side by side: two or three boxes in a row */
+export function Readings({ children }: { children: ReactNode }) {
+  return <div className="kit-reads">{children}</div>
+}
+
+/** A titled group of fields on a sheet (one lift: its name over its weight and reps) */
+export function FieldGroup({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="kit-group" aria-label={title}><b className="kit-group__title">{title}</b>{children}</section>
+}
+
+/** Small reminder tags in a row ("Morning", "Before food"): words only, not buttons */
+export function Tags({ items }: { items: string[] }) {
+  return <ul className="kit-tags">{items.map(s => <li key={s} className="kit-tag">{s}</li>)}</ul>
+}
+
+/** A one-line text field with its label above (a lift's name) */
+export function LineField({ label, value, placeholder, onChange, onFocus }: {
+  label: string; value: string; placeholder?: string; onChange: (v: string) => void; onFocus?: () => void
+}) {
+  return (
+    <label className="kit-read">
+      <span className="kit-read__label">{label}</span>
+      <span className="kit-read__box kit-read__box--text">
+        <input value={value} placeholder={placeholder} aria-label={label} enterKeyHint="done" maxLength={40} autoCapitalize="sentences"
+          onChange={ev => onChange(ev.target.value)} onFocus={onFocus}
+          onKeyDown={ev => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur() }} />
+      </span>
+    </label>
+  )
+}
+
+/**
+ * One line of a result: the label, the value under it ("88 → 86 cm"), the change word on the right, and a small line
+ * under it all. quiet: the word in the muted colour ("About the same", "Held"). With onClick it opens to correct.
+ */
+export function ResultRow({ label, value, word, quiet, note, onClick }: {
+  label: string; value?: string; word?: string; quiet?: boolean; note?: string; onClick?: () => void
+}) {
+  const body = (
+    <>
+      <span className="kit-result__main">
+        <b className="kit-result__label">{label}</b>
+        {value && <span className="kit-result__value">{value}</span>}
+      </span>
+      {word && <span className={`kit-result__word${quiet ? ' is-quiet' : ''}`}>{word}</span>}
+      {note && <span className="kit-result__note">{note}</span>}
+    </>
+  )
+  return onClick
+    ? <button type="button" className="kit-result" onClick={onClick}>{body}</button>
+    : <div className="kit-result">{body}</div>
 }
 
 /* ---------- Icons, drawn in the text colour ---------- */

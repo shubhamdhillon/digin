@@ -9,13 +9,16 @@
     Un-ticking is a change too. When both copies have the meal as eaten, its rows
     are combined one by one: the newest change to each row wins, removed rows stay removed.
   - Plan lines' kept calories, and weights by date: the newest wins.
+  - Tape checks: per check and per part (waist, arm, lifts), the newest wins. Which arm and the two lifts: the newest wins.
   - Extra food and walks: everything from both devices is kept.
   - Water: each device's ml add up (and the old counts, per device, as before).
     A day's size for its old counts is written once; if two devices wrote different ones, the smaller wins.
   - Anything removed stays removed, unless it was changed again after the removal.
   - "Not now" answers are kept from both. The earliest start date wins.
 */
-import { emptyDay, type DayLog, type Journal, type KnownFood, type MealItem, type MealLog } from './log'
+import { emptyDay, type DayLog, type Journal, type KnownFood, type MealItem, type MealLog, type TapeCheck, type TapeSettings } from './log'
+
+const TAPE_PARTS = ['waist', 'arm', 'lifts'] as const
 
 type Times = Record<string, number>
 type Counts = Record<string, [number, number]>
@@ -156,6 +159,23 @@ export function stampJournal(prev: Journal, next: Journal, now = Date.now()): Jo
   if (next.weights && next.weights !== prev.weights) {
     out.weights = Object.fromEntries(Object.entries(next.weights).map(([k, v]) => [k, stampOne(prev.weights?.[k], v, now)]))
   }
+  if (next.checks && next.checks !== prev.checks) {
+    out.checks = Object.fromEntries(Object.entries(next.checks).map(([k, c]) => {
+      const p = prev.checks?.[k]
+      const parts: TapeCheck = {}
+      for (const part of TAPE_PARTS) {
+        const v = c[part]
+        if (v) (parts as Record<string, object>)[part] = stampOne(p?.[part] as (typeof v) | undefined, v, now)
+      }
+      return [k, parts]
+    }))
+  }
+  if (next.tape && next.tape !== prev.tape) {
+    const t: TapeSettings = {}
+    if (next.tape.arm) t.arm = stampOne(prev.tape?.arm, next.tape.arm, now)
+    if (next.tape.lifts) t.lifts = stampOne(prev.tape?.lifts, next.tape.lifts, now)
+    out.tape = t
+  }
   if (next.foods && next.foods !== prev.foods) {
     out.foods = Object.fromEntries(Object.entries(next.foods).map(([k, v]) => [k, stampOne(prev.foods?.[k], v, now)]))
   }
@@ -272,5 +292,22 @@ export function mergeJournal(mine: Journal, theirs: unknown): Journal {
     if (v) weights[k] = v
   }
   if (filled(weights)) out.weights = weights
+  const checks: NonNullable<Journal['checks']> = {}
+  for (const k of new Set([...Object.keys(mine.checks ?? {}), ...Object.keys(theirs.checks ?? {})])) {
+    const a = mine.checks?.[k] ?? {}, b = theirs.checks?.[k] ?? {}
+    const c: TapeCheck = {}
+    for (const part of TAPE_PARTS) {
+      const v = pick<Stamped>(a[part], b[part], undefined)
+      if (v) (c as Record<string, unknown>)[part] = v
+    }
+    if (filled(c)) checks[k] = c
+  }
+  if (filled(checks)) out.checks = checks
+  const tape: TapeSettings = {}
+  const arm = pick(mine.tape?.arm, theirs.tape?.arm, undefined)
+  const lifts = pick(mine.tape?.lifts, theirs.tape?.lifts, undefined)
+  if (arm) tape.arm = arm
+  if (lifts) tape.lifts = lifts
+  if (filled(tape)) out.tape = tape
   return out
 }

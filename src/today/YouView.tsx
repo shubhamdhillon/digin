@@ -30,7 +30,7 @@ import { applies, GROUPS, planNumbers, ROWS, rowValue, VERSION, type RowId, type
 
 const inner = (raw: string) => raw.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')
 /** A plain line icon in the text colour of where it sits (grey on the rows) */
-function Line({ raw }: { raw: string }) {
+export function Line({ raw }: { raw: string }) {
   return <svg className="you-icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: inner(raw) }} />
 }
 

@@ -1,4 +1,5 @@
 /* Today: the week card, the workout and water, and the day's meals. */
+import { cardLine, cardTitle, openCheck } from './tape'
 import { Art, WaterDrop } from './Art'
 import { fmtLitres, sizeSpoken, waterOf, waterText } from './water'
 import { weighCard } from './weight'
@@ -25,6 +26,7 @@ export interface TodayActions {
   openJourney: () => void
   extraOpen: (index: number) => void
   weighOpen: () => void
+  tapeOpen: () => void
   youOpen: () => void
 }
 
@@ -80,7 +82,8 @@ export function TodayView({ ctx, viewKey, fill, justLit, act, me }: {
         <WaterTile ctx={ctx} viewKey={viewKey} lit={justLit.has(`${viewKey}:water`)} act={act} />
       </div>
 
-      {!fill && <WeighCard ctx={ctx} onOpen={act.weighOpen} />}
+      {/* The tape check's sheet asks for the weight first, so on a day both would show, only the tape card does */}
+      {!fill && (openCheck(ctx.a, ctx.j, ctx.today) ? <TapeCard ctx={ctx} onOpen={act.tapeOpen} /> : <WeighCard ctx={ctx} onOpen={act.weighOpen} />)}
 
       <div className="section-head">
         <h2>Meals</h2>
@@ -220,6 +223,21 @@ function WeighCard({ ctx, onOpen }: { ctx: Ctx; onOpen: () => void }) {
       <span>
         <b className="weighcard__title">{due === 'due' ? 'Weigh-in morning' : 'Weigh in today'}</b>
         <span className="weighcard__line">Before breakfast, after the loo.</span>
+      </span>
+      <svg width="8" height="14" viewBox="0 0 7 12" aria-hidden="true"><path d="M1.2 1.2 5.6 6l-4.4 4.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </button>
+  )
+}
+
+/** The tape check's card, while a check is open: on Today, and above Journey's hero */
+export function TapeCard({ ctx, onOpen }: { ctx: Ctx; onOpen: () => void }) {
+  const c = openCheck(ctx.a, ctx.j, ctx.today)
+  if (!c) return null
+  return (
+    <button type="button" className="weighcard" onClick={onOpen}>
+      <span>
+        <b className="weighcard__title">{cardTitle(c)}</b>
+        <span className="weighcard__line">{cardLine(c.missing)}</span>
       </span>
       <svg width="8" height="14" viewBox="0 0 7 12" aria-hidden="true"><path d="M1.2 1.2 5.6 6l-4.4 4.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </button>
