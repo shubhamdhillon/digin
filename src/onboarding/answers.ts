@@ -47,9 +47,11 @@ export interface Answers {
   workStart: number
   workEnd: number
   gymTime: number
-  byDate?: string  // a date they have in mind, yyyy-mm-dd
+  byDate?: string  // the finish: his own date (dateMode 'fixed'), or the one the app picked ('pick'). yyyy-mm-dd
+  dateMode?: 'fixed' | 'pick'   // working towards a real date, or the app picks. None saved: a date he gave counts as fixed
   waist: number    // cm, always stored in cm
   waistUnit: 'in' | 'cm'
+  waistKnown?: boolean   // false: no tape to measure it. Anything that reads the waist leaves it out
   experience?: Experience
   steps?: Steps
   workouts?: Workouts

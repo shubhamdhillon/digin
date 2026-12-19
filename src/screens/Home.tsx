@@ -41,6 +41,7 @@ import { firstWeight, fmtKg, lastBefore, latestWeight, trendOf, weighCard, withW
 import { addedText, addWater, fixSizes, forgetLast, forgetWaterLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
 import { ICON, NAV } from '../today/palette'
 import { YouView } from '../today/YouView'
+import { withFinish } from '../onboarding/finish'
 import { ConfirmSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
 import {
   applyAnswers, drift as driftOf, markOf, planMoves, savedToast, saveBeforeSignOut, unsavedCount, type RowId, type SyncMark, type Tile,
@@ -557,9 +558,14 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
   /** Saving an answer: straight away when no plan number moves; otherwise the confirm sheet first.
       start: the drift card's number, which is the weigh-in trend itself and never becomes a weigh-in. */
   const saveAnswer = (row: RowId, patch: Partial<Answers>, start?: number) => {
-    const next = applyAnswers(a, patch)
+    const next = nextAnswers(row, patch)
     if (planMoves(a, next).length) setSheet({ kind: 'you-confirm', row, patch, start })
     else finishSave(next, start)
+  }
+  /** The answers after a change. A new finish question works the promise out again (pick mode: a new date and goal weight). */
+  const nextAnswers = (row: RowId, patch: Partial<Answers>) => {
+    const next = applyAnswers(a, patch)
+    return row === 'date' ? withFinish(next, today) : next
   }
   const finishSave = (next: Answers, start?: number) => {
     const text = savedToast(a, next)
@@ -654,8 +660,8 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
           onSave={patch => saveAnswer(sheet.row, patch, sheet.start)} />
       case 'you-confirm': {
         const { row, patch, start } = sheet
-        return <ConfirmSheet a={a} next={applyAnswers(a, patch)} id={row} onClose={close}
-          onUpdate={() => finishSave(applyAnswers(a, patch), start)} onCancel={() => setSheet({ kind: 'you-edit', row, keep: patch, start })} />
+        return <ConfirmSheet a={a} next={nextAnswers(row, patch)} id={row} onClose={close}
+          onUpdate={() => finishSave(nextAnswers(row, patch), start)} onCancel={() => setSheet({ kind: 'you-edit', row, keep: patch, start })} />
       }
       case 'you-why':
         return <WhySheet a={a} tile={sheet.tile} onClose={close} onRow={row => setSheet({ kind: 'you-edit', row })} />
