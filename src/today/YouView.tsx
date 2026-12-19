@@ -24,6 +24,7 @@ import iWeigh from '@phosphor-icons/core/assets/regular/calendar-check.svg?raw'
 import iChat from '@phosphor-icons/core/assets/regular/chat-circle-text.svg?raw'
 import iSignOut from '@phosphor-icons/core/assets/regular/sign-out.svg?raw'
 import iUser from '@phosphor-icons/core/assets/regular/user.svg?raw'
+import iGauge from '@phosphor-icons/core/assets/regular/gauge.svg?raw'
 import { NavRow } from './kit'
 import { applies, GROUPS, planNumbers, ROWS, rowValue, VERSION, type RowId, type Tile } from './you'
 
@@ -34,7 +35,7 @@ function Line({ raw }: { raw: string }) {
 }
 
 const ICONS: Record<RowId, string> = {
-  goal: iTarget, target: iFlag, date: iCalendar,
+  goal: iTarget, target: iFlag, pace: iGauge, date: iCalendar,
   weight: iScales, height: iRuler, age: iCake, sex: iSex,
   times: iSun, work: iBriefcase, gym: iClock, workday: iChair, steps: iFeet,
   days: iBarbell, place: iPin, weighIn: iWeigh,

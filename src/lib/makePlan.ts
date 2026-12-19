@@ -7,6 +7,13 @@ import type { ReadPlanResult } from './readPlan'
 
 export class MakePlanError extends Error {}
 
+/** The error a failed make shows */
+export const makeError = (e: unknown) => (e instanceof MakePlanError ? e.message : "That didn't work. Try again.")
+
+/** What the plan was made from. A change to any of these means making it again. */
+export const madeFor = (a: Answers) =>
+  [a.diet, a.myWorkoutDays, a.workoutTypes.join('+'), a.goal, a.experience, a.weight, a.wake, a.sleep, a.workStart, a.workEnd, a.gymTime, a.health.join('+'), a.pace ?? 'steady'].join('|')
+
 const trainingLevel = (days: number): Answers['workouts'] => (days === 0 ? 'none' : days <= 2 ? 'some' : days <= 4 ? 'regular' : 'lots')
 
 /** His answers as the built plan reads them: how much he trains comes from the plan's written week, through the same

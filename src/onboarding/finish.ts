@@ -143,8 +143,10 @@ export interface Finish {
 export function finishOf(a: Answers, today: string, pace?: Pace): Finish | null {
   if (!a.goal || a.goal === 'steady' || a.goal === 'better') return null
   const fixed = dateModeOf(a) === 'fixed' && !!a.byDate
-  const weeks = fixed ? Math.max(0, daysBetween(today, a.byDate!)) / 7 : PICK_WEEKS
-  const twelve = addDays(today, PICK_WEEKS * 7)
+  // Building muscle (or both) with the app picking: 12 weeks from today until that end date is saved, then the saved one,
+  // so a later change (a new pace) keeps the same end. Losing fat with the app picking works its date out (a forecast).
+  const twelve = a.goal !== 'lose' && !fixed && a.byDate ? a.byDate : addDays(today, PICK_WEEKS * 7)
+  const weeks = Math.max(0, daysBetween(today, fixed ? a.byDate! : twelve)) / 7
   // A real date, to the day: his own, or exactly 12 weeks from today when the app picks for building muscle
   const byWhen = `By ${whenText(fixed ? a.byDate! : twelve, today, true)}`
   const rate = weeklyRate(a, planCaloriesOf(a, pace))
@@ -199,13 +201,22 @@ export function finishOf(a: Answers, today: string, pace?: Pace): Finish | null 
 
 /** The pace step's tiles: each pace's name over what it changes. Losing fat with the app picking: the finish date
     (the amount is locked). Everyone else: the kilos by their date (the date is locked). */
-export function paceTiles(a: Answers, today: string): { pace: Pace; name: string; text: string }[] {
+const MONTH_WORD = new RegExp(`\\b(${MONTHS.join('|')})\\b`)
+const shortMonth = (s: string) => s.replace(MONTH_WORD, m => m.slice(0, 3))
+
+export interface PaceTile { pace: Pace; name: string; text: string; short: string }
+export function paceTiles(a: Answers, today: string): PaceTile[] {
   const byDate = a.goal === 'lose' && dateModeOf(a) !== 'fixed'
   return paceOptions(a).map(o => {
     const f = finishOf(a, today, o.pace)!
-    return { pace: o.pace, name: PACE_NAME[o.pace], text: byDate && f.date ? capFirst(whenText(f.date, today, false)) : f.big }
+    const text = byDate && f.date ? capFirst(whenText(f.date, today, false)) : f.big
+    // A month name cut to three letters ("Late Feb"), for a tile too narrow for the whole one
+    return { pace: o.pace, name: PACE_NAME[o.pace], text, short: byDate ? shortMonth(text) : text }
   })
 }
+
+/** The pace's name, as the You page's Pace row shows it */
+export const paceName = (pace: Pace) => PACE_NAME[pace]
 
 /** His answers with the promise saved, so the rest of the app keeps working:
     pick mode saves the finish date (byDate) and the goal weight; Stay fit gets a review date 12 weeks out.
@@ -215,7 +226,8 @@ export function withFinish(a: Answers, today: string): Answers {
   if (dateModeOf(a) !== 'pick') return a
   const f = finishOf(a, today)
   if (!f) return a
-  const next: Answers = { ...a, byDate: f.date ?? addDays(today, PICK_WEEKS * 7) }
+  // Building muscle gets a fresh 12 weeks from today; losing fat, the date it works out
+  const next: Answers = { ...a, byDate: a.goal === 'lose' && f.date ? f.date : addDays(today, PICK_WEEKS * 7) }
   if (a.goal === 'lose') {
     if (f.target !== null) next.target = f.target
     else delete next.target

@@ -2,12 +2,13 @@
   The You page: his plan's numbers, his setup answers as rows, and what a change to one of them does.
   Everything here is worked out from the answers alone, so it can be tested without a screen.
 */
-import { buildPlan, burnOf, fmtLitres } from '../onboarding/plan'
-import { lowestHealthy, type Answers, type Goal, type Steps, type Workday } from '../onboarding/answers'
-import { madeAnswers, makeTargets } from '../lib/makePlan'
+import { buildPlan, burnOf, fmtLitres, noCutOf } from '../onboarding/plan'
+import { lowestHealthy, type Answers, type Goal, type Pace, type Steps, type Workday } from '../onboarding/answers'
+import { madeAnswers, madeFor, makeTargets, pacesFor } from '../lib/makePlan'
+import type { ReadPlanResult } from '../lib/readPlan'
 import { fmtTime, workoutWeek, WEEKDAYS, DAY_NAME, type Weekday } from './plan'
-import { todayKey, type Journal } from './log'
-import { whenText } from '../onboarding/finish'
+import { addDays, todayKey, type Journal } from './log'
+import { dateModeOf, finishOf, paceName, paceOptions, pickedPace, whenText } from '../onboarding/finish'
 
 /** The app's version, "0.12", from package.json */
 export const VERSION = __VERSION__.split('.').slice(0, 2).join('.')
@@ -42,6 +43,8 @@ export const ownCalories = (a: Answers) => made(a) && a.myCalories !== makeTarge
     unless he set them himself. Its meals stay as they were made. An uploaded plan's numbers never move. */
 export function applyAnswers(a: Answers, patch: Partial<Answers>): Answers {
   const next: Answers = { ...a, ...patch }
+  // A new goal that doesn't offer his pace (Hard, for building muscle) runs at Steady
+  if ('goal' in patch && next.pace && !pacesFor(next).includes(next.pace)) next.pace = 'steady'
   if (!made(a)) return next
   const was = makeTargets(a), now = makeTargets(next)
   if (a.myCalories === was.calories) next.myCalories = now.calories
@@ -114,7 +117,7 @@ export function savedToast(a: Answers, b: Answers): string {
 /* ---------- The rows ---------- */
 
 export type RowId =
-  | 'goal' | 'target' | 'date'
+  | 'goal' | 'target' | 'pace' | 'date'
   | 'weight' | 'height' | 'age' | 'sex'
   | 'times' | 'work' | 'gym' | 'workday' | 'steps'
   | 'days' | 'place' | 'weighIn'
@@ -124,6 +127,7 @@ export interface RowDef { id: RowId; label: string; keys: (keyof Answers)[]; set
 export const ROWS: Record<RowId, RowDef> = {
   goal: { id: 'goal', label: 'Goal', keys: ['goal'], setup: 'goal' },
   target: { id: 'target', label: 'Goal weight', keys: ['target'] },
+  pace: { id: 'pace', label: 'Pace', keys: ['pace'] },
   date: { id: 'date', label: 'Finish date', keys: ['byDate', 'dateMode'], setup: 'date' },
   weight: { id: 'weight', label: 'Weight', keys: ['weight'] },
   height: { id: 'height', label: 'Height', keys: ['height'] },
@@ -140,7 +144,7 @@ export const ROWS: Record<RowId, RowDef> = {
 }
 
 export const GROUPS: { title: string; rows: RowId[] }[] = [
-  { title: 'Goal', rows: ['goal', 'target', 'date'] },
+  { title: 'Goal', rows: ['goal', 'target', 'pace', 'date'] },
   { title: 'About you', rows: ['weight', 'height', 'age', 'sex'] },
   { title: 'Your day', rows: ['times', 'work', 'gym', 'workday', 'steps'] },
   { title: 'Training and check-ins', rows: ['days', 'place', 'weighIn'] },
@@ -150,6 +154,7 @@ export const GROUPS: { title: string; rows: RowId[] }[] = [
 export function applies(a: Answers, id: RowId): boolean {
   if (id === 'target') return a.goal === 'lose' || a.goal === 'muscle'
   if (id === 'date') return !!a.goal && a.goal !== 'steady' && a.goal !== 'better'
+  if (id === 'pace') return (a.goal === 'lose' || a.goal === 'recomp' || a.goal === 'muscle') && !noCutOf(a)
   if (id === 'place') return made(a)
   return true
 }
@@ -175,6 +180,9 @@ export function rowValue(a: Answers, id: RowId): { text: string; hint?: boolean 
     case 'date': return a.byDate
       ? { text: a.dateMode === 'pick' && a.goal === 'lose' ? capFirst(whenText(a.byDate, todayKey(), false)) : dayText(a.byDate) }
       : { text: 'Not set', hint: true }
+    case 'pace': return !made(a) ? { text: "Your plan's pace" }
+      : olderPlan(a) ? { text: 'Not set', hint: true }
+      : { text: paceName(pickedPace(a)) }
     case 'weight': return { text: `${kgText(a.weight)} kg` }
     case 'height': return { text: a.heightUnit === 'ft' ? feet(a.height) : `${a.height} cm` }
     case 'age': return { text: String(a.age) }
@@ -314,3 +322,74 @@ export async function saveBeforeSignOut(sends: (() => Promise<unknown>)[], unsav
   clearTimeout(timer)
   return unsaved()
 }
+
+/* ---------- Pace ---------- */
+
+/** An older plan for building muscle (or both) made before the pace set its calories: no pace on record */
+export const olderPlan = (a: Answers) => made(a) && a.pace === undefined && (a.goal === 'recomp' || a.goal === 'muscle')
+
+/** Which pace sheet he gets: tiles on a made plan with a choice; read-only on an uploaded plan, or when every pace
+    lands on the safe floor */
+export function paceSheetKind(a: Answers): 'pick' | 'plan' | 'lowest' {
+  if (!made(a)) return 'plan'
+  return paceOptions(a).length >= 2 ? 'pick' : 'lowest'
+}
+export const PACE_LINE = { plan: "Your plan's calories set this pace.", lowest: "Your calories are already at the lowest we'll safely go." }
+
+/** Continue with this pace changes nothing: it's the pace on record (an older plan has none, so any pick is a change) */
+export const samePace = (a: Answers, pace: Pace | undefined) => pace === undefined || (!olderPlan(a) && pace === pickedPace(a))
+
+/** His answers at a new pace, before the meals are made again: the pace, the calories it sets (replacing any he set
+    himself), and losing fat with the app picking, the finish date it works out. The goal weight, a fixed date, a muscle
+    goal's end date, protein, water and the training week all stay. */
+export function paceAnswers(a: Answers, pace: Pace, today: string): Answers {
+  const next: Answers = { ...a, pace }
+  next.myCalories = makeTargets(next).calories
+  if (a.goal === 'lose' && dateModeOf(a) === 'pick') {
+    const f = finishOf(next, today)
+    if (f?.date) next.byDate = f.date
+  }
+  return next
+}
+
+/** "Update your plan?" for a new pace: the calories, the meals, and what it does to the finish */
+export function paceConfirmRows(a: Answers, next: Answers, today: string): Effect[] {
+  const rows: Effect[] = [
+    { label: 'Daily calories', value: `${fmt(a.myCalories ?? planNumbers(a).calories)} → ${fmt(next.myCalories ?? planNumbers(next).calories)}` },
+    { label: 'Meals', value: 'Made again to fit' },
+  ]
+  const was = finishOf(a, today), now = finishOf(next, today)
+  if (!was || !now) return rows
+  if (a.goal === 'lose' && dateModeOf(a) === 'pick') {
+    if (a.byDate && next.byDate) rows.push({ label: 'Finish date', value: `${whenText(a.byDate, today, false)} → ${whenText(next.byDate, today, false)}` })
+    rows.push({ label: 'Goal', value: `Stays ${now.big}` })
+  } else {
+    const end = dateModeOf(a) === 'fixed' && a.byDate ? a.byDate : a.byDate ?? addDays(today, 84)
+    rows.push({ label: `By ${whenText(end, today, true)}`, value: `${was.big} → ${now.big}` })
+  }
+  return rows
+}
+
+/** The plan made again at the new pace: only its meals (and their rules) are taken. The training week, workout days and
+    protein stay his, so what he burns, his workouts and protein can't move. */
+export function withRemadePlan(at: Answers, r: ReadPlanResult): Answers {
+  const plan = at.planDetail ?? { meals: [], rules: [], workout: [] }
+  return {
+    ...at,
+    planMadeFor: madeFor(at),
+    planFound: { summary: r.summary, estimated: false, found: [] },
+    planDetail: { ...plan, meals: r.meals, rules: r.rules },
+  }
+}
+
+/** A new pace, start to end: the answers at that pace, the plan made again, its meals taken. If making fails it throws,
+    and nothing he has changes. make: the plan maker (makePlan), passed in so this can be tested. */
+export async function remakeForPace(a: Answers, pace: Pace, today: string, make: (a: Answers) => Promise<ReadPlanResult>): Promise<Answers> {
+  const at = paceAnswers(a, pace, today)
+  return withRemadePlan(at, await make(at))
+}
+
+/* ---------- Feedback ---------- */
+
+/** Why feedback didn't send: only offline is it about the internet */
+export const feedbackError = (online: boolean) => (online ? "Couldn't send. Try again in a minute." : "Couldn't send. Check your internet.")

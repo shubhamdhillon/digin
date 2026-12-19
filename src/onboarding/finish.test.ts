@@ -116,6 +116,13 @@ describe('lose fat and build muscle, build muscle', () => {
     expect(lines(a)).toEqual(['By 13 March, you can gain', rangeText(12 * rateOf(a), 'kg'), ''])
   })
 
+  test('once saved, a muscle goal keeps its end date; choosing "pick one for me" again starts a fresh 12 weeks', () => {
+    const a = making({ goal: 'muscle', pace: 'steady', byDate: '2027-02-20' })
+    expect(lines(a)[0]).toBe('By 20 February, you can gain')
+    expect(lines(a)[1]).toBe(rangeText((daysBetween(TODAY, '2027-02-20') / 7) * rateOf(a), 'kg'))
+    expect(withFinish({ ...a, byDate: undefined }, TODAY).byDate).toBe(addDays(TODAY, 84))
+  })
+
   test('an uploaded plan under his burn for building muscle: he stays at about his weight', () => {
     expect(lines(pick({ goal: 'muscle' }))).toEqual(['This plan keeps you at about', '90 kg', ''])
   })

@@ -10,9 +10,44 @@
 */
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import flag from '../assets/welcome/flag.webp'
-import type { Finish } from '../onboarding/finish'
+import type { Finish, PaceTile } from '../onboarding/finish'
+import type { Pace } from '../onboarding/answers'
 import { Sheet } from './Sheet'
 import { canPick, closedWith, monthGrid, openMonth, showBack, showForward, stepMonth, type Month } from './calendar'
+
+/* ---------- Pace ---------- */
+
+/** The paces as tiles in a row, each its name over what it changes (a finish date, or kilos). The picked one has the
+    answer rows' purple ring. A month name too long for its tile is cut to three letters ("Late Feb"), on every tile. */
+export function PaceTiles({ tiles, picked, onPick }: { tiles: PaceTile[]; picked?: Pace; onPick: (p: Pace) => void }) {
+  const row = useRef<HTMLDivElement>(null)
+  const [short, setShort] = useState(false)
+  const key = tiles.map(t => t.text).join('|')
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!el) return
+    const fit = () => {
+      setShort(false)
+      requestAnimationFrame(() => {
+        const spans = [...el.querySelectorAll<HTMLElement>('.pace-tile span')]
+        setShort(spans.some(s => s.scrollWidth > s.clientWidth))
+      })
+    }
+    fit()
+    const watch = new ResizeObserver(fit)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [key])
+  return (
+    <div className="pace-tiles" role="group" aria-label="Choose your pace" ref={row}>
+      {tiles.map(t => (
+        <button key={t.pace} type="button" className="option-row pace-tile" aria-pressed={picked === t.pace} onClick={() => onPick(t.pace)}>
+          <b>{t.name}</b><span>{short ? t.short : t.text}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
 
 /* ---------- The calendar ---------- */
 

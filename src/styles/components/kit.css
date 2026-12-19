@@ -202,4 +202,11 @@
   }
   .kit-cal__day:disabled { color: var(--hint); }
   .kit-cal__day[aria-pressed="true"] { background: var(--choice-fill); color: var(--on-choice); font-weight: var(--weight-bold); }
+
+  /* PaceTiles: the paces in a row */
+  .pace-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
+  /* Each tile is an answer row (same fill, and the same 2px ring when picked), the name over what it changes */
+  .pace-tile { flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 14px 8px; text-align: center; }
+  .pace-tile b { font-size: var(--size-16); font-weight: var(--weight-bold); color: var(--text); }
+  .pace-tile span { max-width: 100%; overflow: hidden; white-space: nowrap; font-size: var(--size-14); font-weight: var(--weight-regular); color: var(--text-muted); }
 }
