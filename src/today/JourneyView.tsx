@@ -7,7 +7,7 @@ import { NavRow, QuietLink } from './kit'
 import { Line, YouButton } from './YouView'
 import { TapeCard } from './TodayView'
 import { lastCheck } from './tape'
-import { goingLabel, howFar, howItsGoing } from './journey'
+import { goingLabel, howFar, howItsGoing, noResult } from './journey'
 import iRuler from '@phosphor-icons/core/assets/regular/ruler.svg?raw'
 
 export function JourneyView({ ctx, me, onYou, onWeek, onWeight, onTape, onTapeResult }: {
@@ -33,7 +33,7 @@ export function JourneyView({ ctx, me, onYou, onWeek, onWeight, onTape, onTapeRe
 
       <section className="jcard" aria-label="How it's going">
         <p className="jcard__label">{goingLabel(going)}</p>
-        <h2 className="jcard__title">{going.dot && <i className={`jcard__dot is-${going.dot}`} aria-hidden="true" />}{going.title}</h2>
+        <h2 className={`jcard__title${noResult(going) ? ' is-quiet' : ''}`}>{going.dot && <i className={`jcard__dot is-${going.dot}`} aria-hidden="true" />}{going.title}</h2>
         <p className="jcard__line">{going.line}</p>
         {going.line2 && <p className="jcard__line jcard__line--2">{going.line2}</p>}
       </section>

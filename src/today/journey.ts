@@ -79,6 +79,9 @@ export function howItsGoing(ctx: Ctx): Verdict {
 }
 
 /** Eating well under the plan on 8 or more of the last 14 filled-in days turns a good or too-early verdict into Look closer */
+/** A verdict with no result yet, shown smaller */
+export const noResult = (v: Verdict) => ['Too early to tell', "Can't tell yet", "Can't judge yet"].includes(v.title)
+
 /** The card's label: "How it's going", and "· 9 Feb check" when the verdict comes from a tape check */
 export const goingLabel = (v: Verdict) => (v.check ? `How it's going · ${short(v.check)} check` : "How it's going")
 
@@ -273,9 +276,12 @@ const short = (key: string) => {
   return `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}`
 }
 
-/** "Tape 9 Feb", or "Tape due" while a check is open */
+/** "Tape due" while a check is open; otherwise when the next one is: the start check's day (the day after the start),
+    or the next scheduled Monday */
 function tapeLabel(ctx: Ctx): string {
   if (openCheck(ctx.a, ctx.j, ctx.today)) return 'Tape due'
+  const startDone = !!ctx.j.checks?.start && Object.keys(ctx.j.checks.start).length > 0
+  if (!startDone) return `Tape ${short(addDays(ctx.j.start, 1))}`
   const n = nextCheck(ctx.j, ctx.today)
   return n ? `Tape ${short(n.key)}` : ''
 }

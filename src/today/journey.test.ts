@@ -221,6 +221,8 @@ describe('how far', () => {
     expect(f).toMatchObject({ big: '12 weeks', small: 'to late January', total: 12, week: 2, right: 'Tape due' })
     const done = withPart(base(), 'start', 'waist', tapePart([88, 88], week(1, 1)))
     expect(howFar(ctxOf(who('lose', { target: 80, dateMode: 'pick', byDate: week(12, 3) }), done, week(2))).right).toBe('Tape 23 Nov')
+    // The start day: the start check is due tomorrow
+    expect(howFar(ctxOf(who('recomp', { dateMode: 'pick', byDate: week(12) }), base(), START)).right).toBe('Tape 3 Nov')
     expect(howFar(ctxOf(who('lose', { target: 80, waistKnown: false, dateMode: 'pick', byDate: week(12, 3) }), base(), week(2))).right).toBe('First weigh-in counts')
   })
   test('losing fat, picked: the kilos to go, and where the date moved', () => {

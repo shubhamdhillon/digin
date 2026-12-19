@@ -195,6 +195,9 @@
     background: var(--card); border-radius: 24px 24px 0 0;
   }
   .nav__item { width: 56px; height: 56px; display: grid; place-items: center; }
+  /* The focus ring only for the keyboard, never after a tap */
+  .nav__item:focus, .nav__add:focus { outline: none; }
+  .nav__item:focus-visible, .nav__add:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; border-radius: var(--radius-md); }
   .nav__add { width: 84px; height: 64px; display: grid; place-items: center; transition: transform 120ms var(--ease-press); }
   .nav__add svg { transform: translateY(10px); }
   .nav__add:active { transform: translateY(4px); }
@@ -304,15 +307,17 @@
   .jcard__label { font-size: var(--size-15); font-weight: var(--weight-bold); color: var(--text-muted); }
   .jcard__title {
     display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2);
-    font-size: var(--size-40); font-weight: var(--weight-black); letter-spacing: -0.02em; line-height: 1.1; color: var(--text);
+    font-size: var(--size-30); font-weight: var(--weight-black); letter-spacing: -0.02em; line-height: 1.1; color: var(--text);
   }
+  /* No result yet ("Too early to tell", "Can't tell yet", "Can't judge yet"): smaller */
+  .jcard__title.is-quiet { font-size: var(--size-24); }
   .jcard__dot { width: 12px; height: 12px; flex: none; border-radius: var(--radius-pill); }
   .jcard__dot.is-on { background: var(--action); }
   .jcard__dot.is-late { background: var(--late); }
   .jcard__line { margin-top: var(--space-2); font-size: var(--size-17); font-weight: var(--weight-regular); line-height: 1.45; color: var(--text-muted); }
   .jcard__line--2 { font-size: var(--size-15); color: var(--hint); }
-  .jcard__big { margin-top: var(--space-2); font-size: var(--size-40); font-weight: var(--weight-black); letter-spacing: -0.02em; line-height: 1.15; color: var(--text); }
-  .jcard__big small { font-size: var(--size-17); font-weight: var(--weight-regular); letter-spacing: 0; color: var(--text-muted); }
+  .jcard__big { margin-top: var(--space-2); font-size: var(--size-30); font-weight: var(--weight-black); letter-spacing: -0.02em; line-height: 1.1; color: var(--text); }
+  .jcard__big small { font-size: var(--size-15); font-weight: var(--weight-regular); letter-spacing: 0; color: var(--text-muted); }
   /* How far's bar: one segment a week, done, this week, ahead */
   .jbar { display: flex; gap: 4px; margin-top: var(--space-4); }
   .jbar i { flex: 1; height: 5px; border-radius: var(--radius-pill); background: var(--track); }
