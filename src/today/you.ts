@@ -52,15 +52,6 @@ export function applyAnswers(a: Answers, patch: Partial<Answers>): Answers {
   return next
 }
 
-/** Kilos left to the goal weight: "9 kg to go" losing, "4 kg to gain" building. Null with no goal, or when he's there. */
-export function kgLeft(goal: Goal | undefined, target: number | undefined, nowKg: number): string | null {
-  if (target === undefined) return null
-  const left = Math.round((goal === 'muscle' ? target - nowKg : nowKg - target) * 10) / 10
-  if (goal !== 'lose' && goal !== 'muscle') return null
-  if (left <= 0) return null
-  return `${kgText(left)} kg ${goal === 'muscle' ? 'to gain' : 'to go'}`
-}
-
 /* ---------- What a save moves ---------- */
 
 export type PlanKey = 'burn' | 'calories' | 'protein' | 'workouts' | 'waterMl'

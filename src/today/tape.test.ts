@@ -6,7 +6,7 @@ import { addDays, type Journal, type LiftSet } from './log'
 import { withWeight } from './weight'
 import {
   apartText, cardLine, cardTitle, changeLimit, changeWord, keptValue, lastCheck, liftMove, liftsMove, needsThird, openCheck,
-  readLength, resultHead, savedDay, savedPart, resultRows, shown, tapePart, tapeParts, typedOf, weightFirst, withArmSide, withLiftNames, withPart,
+  nextCheck, readLength, startDue, resultHead, savedDay, savedPart, resultRows, shown, tapePart, tapeParts, typedOf, weightFirst, withArmSide, withLiftNames, withPart,
 } from './tape'
 
 const START = '2026-11-02'   // a Monday: week 1
@@ -50,25 +50,35 @@ describe('the schedule', () => {
     expect(openCheck(a, base(), week(1, 1))).toEqual({ key: 'start', week: null, missing: ['waist', 'arm', 'lifts'] })
     expect(openCheck(a, startDone(base(), week(1, 1)), week(1, 2))).toBeNull()
   })
+  test('setup the evening before the start: due on the start day, its first morning', () => {
+    const j = { ...base(), joined: addDays(START, -1) }
+    expect(startDue(j)).toBe(START)
+    expect(openCheck(a, j, addDays(START, -1))).toBeNull()
+    expect(openCheck(a, j, START)?.key).toBe('start')
+  })
+  test('setup on the start morning: due the day after, as before', () => {
+    expect(startDue(base())).toBe(week(1, 1))
+  })
   test('an account already past it: due now, and stays due while nothing is saved, past week 4', () => {
     expect(openCheck(a, base(), week(9, 3))?.key).toBe('start')
   })
-  test("week 4 always falls inside the 21 days (the start check is at the earliest week 1's Tuesday); week 8's is due from its Monday", () => {
+  test("week 4's check is due from its Monday", () => {
     const j = startDone(base(), week(1, 1))
-    expect(openCheck(a, j, week(4))).toBeNull()
-    expect(openCheck(a, j, week(8, -1))).toBeNull()
-    expect(openCheck(a, j, week(8))).toEqual({ key: week(8), week: 8, missing: ['waist', 'arm', 'lifts'] })
+    expect(openCheck(a, j, week(4, -1))).toBeNull()
+    expect(nextCheck(j, week(4, -1))).toEqual({ key: week(4), week: 4 })
+    expect(openCheck(a, j, week(4))).toEqual({ key: week(4), week: 4, missing: ['waist', 'arm', 'lifts'] })
+    expect(nextCheck(j, week(4))).toEqual({ key: week(8), week: 8 })
     expect(cardTitle({ week: 4 })).toBe('Week 4 tape check')
     expect(cardTitle({ week: null })).toBe('Start check')
   })
-  test('less than 21 days after the start waist: week 4 is skipped, week 8 comes due', () => {
+  test('less than 14 days after the start waist: week 4 is skipped, week 8 comes due', () => {
     // Start waist on week 2's Saturday: week 4's Monday is 9 days later
     const j = startDone(base(), week(2, 5))
     expect(openCheck(a, j, week(4))).toBeNull()
     expect(openCheck(a, j, week(7, 6))).toBeNull()
     expect(openCheck(a, j, week(8))?.key).toBe(week(8))
   })
-  test('with no start waist, the 21 days count from its first saved part', () => {
+  test('with no start waist, the 14 days count from its first saved part', () => {
     const lifter = who('muscle', { waistKnown: false })
     const j = withPart(base(), 'start', 'lifts', { sets: [{ name: 'Squat', kg: 80, reps: 6 }, { name: 'Rows', kg: 40, reps: 10 }], day: week(2, 5) })
     expect(openCheck(lifter, j, week(4))).toBeNull()
@@ -84,8 +94,8 @@ describe('the schedule', () => {
   })
   test('the start check, begun but not finished, closes as it stands when week 4 comes due', () => {
     const j = withPart(base(), 'start', 'waist', tapePart([88, 88], week(1, 1)))
-    expect(openCheck(a, j, week(7))?.key).toBe('start')
-    expect(openCheck(a, j, week(8))?.key).toBe(week(8))
+    expect(openCheck(a, j, week(3, 6))?.key).toBe('start')
+    expect(openCheck(a, j, week(4))?.key).toBe(week(4))
   })
   test('an unfinished check closes when the next one comes due', () => {
     let j = startDone(base(), week(1, 1))

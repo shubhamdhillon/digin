@@ -93,7 +93,8 @@ function PlanTile({ img, value, show, unit, label, onClick }: {
   )
 }
 
-function Card({ children }: { children: ReactNode }) {
+/** A card of rows with a rule between them (the You page's groups, Journey's weight and tape rows) */
+export function Card({ children }: { children: ReactNode }) {
   return <div className="you-card">{children}</div>
 }
 

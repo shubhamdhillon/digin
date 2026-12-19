@@ -5,7 +5,7 @@ import { makeTargets } from '../lib/makePlan'
 import { stampJournal } from './merge'
 import { emptyDay, withDay, type Journal } from './log'
 import {
-  applies, applyAnswers, confirmLine, confirmRows, drift, feedbackError, GROUPS, kgLeft, markOf, PACE_LINE, paceAnswers, paceConfirmRows,
+  applies, applyAnswers, confirmLine, confirmRows, drift, feedbackError, GROUPS, markOf, PACE_LINE, paceAnswers, paceConfirmRows,
   mealsFit, mealsTotal, paceSheetKind, planMoves, planNumbers, remakeFor, remakeForPace, remakeNeeded, rowValue, samePace, savedToast, saveBeforeSignOut, unsavedCount, withTrainingDays,
 } from './you'
 import type { ReadPlanResult } from '../lib/readPlan'
@@ -80,12 +80,6 @@ describe('saving an answer: confirm only when a plan number moves', () => {
     const b = applyAnswers(a, withTrainingDays(a, ['mon', 'tue', 'wed', 'thu', 'fri', 'sat']))
     expect(planNumbers(b).workouts).toBe(6)
     expect(confirmRows(a, b).find(x => x.label === 'Workouts')?.value).toBe('4 a week → 6 a week')
-  })
-
-  test('goal weight: kilos to go when losing, to gain when building', () => {
-    expect(kgLeft('lose', 75, 84)).toBe('9 kg to go')
-    expect(kgLeft('muscle', 70, 66)).toBe('4 kg to gain')
-    expect(kgLeft('lose', 75, 74.5)).toBeNull()
   })
 })
 
