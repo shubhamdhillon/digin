@@ -41,8 +41,8 @@ import { firstWeight, fmtKg, lastBefore, latestWeight, trendOf, weighCard, withW
 import { addedText, addWater, fixSizes, forgetLast, forgetWaterLast, noteAdd, removeWater, sizeWord, takeLast, usualMl, waterOf } from '../today/water'
 import { ICON, NAV } from '../today/palette'
 import { YouView } from '../today/YouView'
-import { withFinish } from '../onboarding/finish'
-import { ConfirmSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
+import { sameFinishAnswer, withFinish } from '../onboarding/finish'
+import { ConfirmSheet, FinishSheet, EditSheet, FeedbackSheet, SignOutSheet, WhySheet } from '../today/youSheets'
 import {
   applyAnswers, drift as driftOf, markOf, planMoves, savedToast, saveBeforeSignOut, unsavedCount, type RowId, type SyncMark, type Tile,
 } from '../today/you'
@@ -62,6 +62,7 @@ type SheetState =
   | { kind: 'night'; key: string; mealId?: string }
   | { kind: 'you-edit'; row: RowId; start?: number; keep?: Partial<Answers> }
   | { kind: 'you-confirm'; row: RowId; patch: Partial<Answers>; start?: number }
+  | { kind: 'you-finish'; patch: Partial<Answers> }
   | { kind: 'you-why'; tile: Tile }
   | { kind: 'feedback' }
   | { kind: 'signout'; n: number }
@@ -562,6 +563,12 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
     if (planMoves(a, next).length) setSheet({ kind: 'you-confirm', row, patch, start })
     else finishSave(next, start)
   }
+  /** Continue on the finish question: the same answer again changes nothing (saved as the other rows are when nothing
+      moves); a new one shows "Your new finish" before anything is saved */
+  const continueFinish = (patch: Partial<Answers>) => {
+    if (sameFinishAnswer(a, patch)) finishSave(a)
+    else setSheet({ kind: 'you-finish', patch })
+  }
   /** The answers after a change. A new finish question works the promise out again (pick mode: a new date and goal weight). */
   const nextAnswers = (row: RowId, patch: Partial<Answers>) => {
     const next = applyAnswers(a, patch)
@@ -657,7 +664,10 @@ function HomeIn({ who, a, onAnswers, onSignOut }: { who: string; a: Answers; onA
       }
       case 'you-edit':
         return <EditSheet key={sheet.row} a={a} id={sheet.row} start={sheet.start} keep={sheet.keep} nowKg={nowKg} onClose={close}
-          onSave={patch => saveAnswer(sheet.row, patch, sheet.start)} />
+          onSave={patch => (sheet.row === 'date' ? continueFinish(patch) : saveAnswer(sheet.row, patch, sheet.start))} />
+      case 'you-finish':
+        return <FinishSheet a={a} next={nextAnswers('date', sheet.patch)} today={today} onClose={close}
+          onSave={() => saveAnswer('date', sheet.patch)} />
       case 'you-confirm': {
         const { row, patch, start } = sheet
         return <ConfirmSheet a={a} next={nextAnswers(row, patch)} id={row} onClose={close}

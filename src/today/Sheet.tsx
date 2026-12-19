@@ -6,16 +6,30 @@
   Given the visible area (lib/viewport.ts, while he types), the sheet sits on the keyboard and is only
   as tall as its content, up to the visible area; a long list scrolls inside it. The page behind can't scroll.
   The tap that opened it never taps inside it: clicks in its first moments are ignored (sheetRules.ts).
+  Sheets can sit on top of each other (the calendar over the Finish date sheet): Escape and the back swipe close only
+  the top one. A floating sheet is drawn at the app's root, so it covers the whole screen wherever it was opened from.
 */
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useSwipeNav } from '../lib/swipeNav'
 import type { Area } from '../lib/viewport'
 import { strayClick, typingBox } from './sheetRules'
 
-export function Sheet({ onClose, children, label, tall = false, header, footer, area, grab = true }: {
+/** The open sheets, oldest first. Only the last one answers Escape and the back swipe. */
+const open: object[] = []
+const isTop = (me: object) => open[open.length - 1] === me
+
+/** float: drawn at the app's root instead of where it was opened, for a sheet opened from inside another sheet or
+    from a screen with no sheets of its own (setup) */
+export function Sheet({ onClose, children, label, tall = false, header, footer, area, grab = true, float = false }: {
   onClose: () => void; children: ReactNode; label: string; tall?: boolean
-  header?: ReactNode; footer?: ReactNode; area?: Area | null; grab?: boolean
+  header?: ReactNode; footer?: ReactNode; area?: Area | null; grab?: boolean; float?: boolean
 }) {
+  const [me] = useState(() => ({}))
+  useEffect(() => {
+    open.push(me)
+    return () => { open.splice(open.indexOf(me), 1) }
+  }, [me])
   const ref = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLButtonElement>(null)
@@ -34,7 +48,7 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
     window.addEventListener('click', guard, true)
     return () => window.removeEventListener('click', guard, true)
   }, [])
-  useSwipeNav({ block: true, dismiss: () => dismiss.current() })
+  useSwipeNav({ block: true, dismiss: () => { if (isTop(me)) dismiss.current() } })
 
   /** Slide away, then close. */
   const dismiss = useRef(() => {
@@ -52,7 +66,7 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
     const prev = document.activeElement as HTMLElement | null
     // A field inside that focused itself (to bring up the keyboard) keeps the focus
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true })
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') dismiss.current() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && isTop(me)) dismiss.current() }
     window.addEventListener('keydown', key)
     return () => {
       window.removeEventListener('keydown', key)
@@ -60,7 +74,7 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
       const now = document.activeElement
       if (!now || now === document.body || ref.current?.contains(now) || !now.isConnected) prev?.focus?.({ preventScroll: true })
     }
-  }, [])
+  }, [me])
 
   // While he types, the page behind never scrolls: only the sheet's list and the text field do
   const typing = !!area
@@ -130,8 +144,8 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
     }
   }, [])
 
-  return (
-    <div className="sheet-layer" ref={layer}>
+  const sheet = (
+    <div className={`sheet-layer${float ? ' sheet-layer--float' : ''}`} ref={layer}>
       <button className="sheet-scrim" aria-label="Close" tabIndex={-1} ref={scrim} onClick={() => dismiss.current()} />
       <div className={`sheet ${tall ? 'sheet--tall' : ''} ${footer ? 'sheet--fixed' : ''} ${area ? 'is-typing' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}
         style={area ? { position: 'fixed', top: 'auto', height: 'auto', ...typingBox(area), transition: 'none' } : undefined}>
@@ -144,6 +158,9 @@ export function Sheet({ onClose, children, label, tall = false, header, footer, 
       </div>
     </div>
   )
+  // The app's root, inside the phone frame on a laptop
+  const root = float && typeof document !== 'undefined' ? document.querySelector('.app') : null
+  return root ? createPortal(sheet, root) : sheet
 }
 
 export function SheetHead({ icon, title, line }: { icon?: ReactNode; title: string; line?: string }) {

@@ -222,6 +222,8 @@
 
   /* Sheets */
   .sheet-layer { position: absolute; inset: 0; z-index: 10; }
+  /* A sheet over a sheet (the calendar over Finish date): drawn at the app's root, above the others */
+  .sheet-layer--float { z-index: 11; }
   .sheet-scrim { position: absolute; inset: 0; width: 100%; background: var(--scrim); animation: fade-in 200ms ease; }
   .sheet {
     position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom));

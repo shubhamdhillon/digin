@@ -1,8 +1,8 @@
 /* Asks /api/make-plan for a starting plan. The targets are worked out here first,
    with the same maths the plan check uses, so the plan it makes passes its own check. */
-import { buildPlan, burnOf, withPlanTraining } from '../onboarding/plan'
+import { buildPlan, burnOf, floorCalories, noCutOf, withPlanTraining } from '../onboarding/plan'
 import { targetCalories } from '../onboarding/planCheck'
-import type { Answers } from '../onboarding/answers'
+import type { Answers, Pace } from '../onboarding/answers'
 import type { ReadPlanResult } from './readPlan'
 
 export class MakePlanError extends Error {}
@@ -16,12 +16,40 @@ export function madeAnswers(a: Answers): Answers {
   return { ...trained, path: 'build', workouts: trained === a ? trainingLevel(a.myWorkoutDays ?? 3) : trained.workouts }
 }
 
+/** Share of body weight a week for losing fat and building muscle together, or building muscle: Easy and Steady.
+    (Lose fat's paces are PACE_RATE in planCheck.) */
+export const GAIN_RATE = { easy: 0.25, steady: 0.5 } as const
+/** Losing fat and building muscle never eats more than this under burn; building muscle never more than this over */
+export const GAIN_CAP = 400
+
+/** A goal the pace sets: losing fat, both, or building muscle, unless his health answers mean no cutting */
+export const pacedGoal = (a: Answers) => (a.goal === 'lose' || a.goal === 'recomp' || a.goal === 'muscle') && !noCutOf(a)
+/** The paces a goal offers, slowest first */
+export const pacesFor = (a: Answers): Pace[] => (a.goal === 'lose' ? ['easy', 'steady', 'hard'] : ['easy', 'steady'])
+
+/** The day's calories a pace really sets on a plan the app makes, after the safe floor. The one place they're worked
+    out, so the pace step can never show a number the plan won't deliver. */
+export function paceCalories(a: Answers, pace: Pace): number {
+  const at = madeAnswers(a)
+  if (!pacedGoal(a)) return buildPlan(at).calories
+  const burn = burnOf(at)
+  if (a.goal === 'lose') return targetCalories(at, pace, burn).calories
+  const rate = GAIN_RATE[pace === 'easy' ? 'easy' : 'steady']
+  const step = Math.min(GAIN_CAP, ((rate / 100) * a.weight * 7700) / 7)
+  let calories = Math.round(Math.max(a.goal === 'muscle' ? burn + step : burn - step, floorCalories(at)) / 50) * 50
+  // Rounding to 50 never takes it past the cap
+  while (Math.abs(calories - burn) > GAIN_CAP) calories += calories > burn ? -50 : 50
+  return calories
+}
+
 /** The day's calories and protein for a plan the app makes. */
 export function makeTargets(a: Answers): { calories: number; protein: number } {
   const at = madeAnswers(a)
   const built = buildPlan(at)
-  const noCut = built.calories >= burnOf(at) - 60   // health or a light frame: the built plan already refused to cut
-  const calories = a.goal === 'lose' && !noCut ? targetCalories(at, a.pace ?? 'steady').calories : built.calories
+  // Older plans for losing fat and building muscle, or building muscle, were made before the pace set their calories:
+  // with no pace saved they keep the rule they were made with. (Losing fat with no pace has always meant Steady.)
+  const older = a.pace === undefined && (a.goal === 'recomp' || a.goal === 'muscle')
+  const calories = pacedGoal(a) && !older ? paceCalories(a, a.pace ?? 'steady') : built.calories
   const ref = Math.min(a.weight, 25 * (a.height / 100) ** 2)
   const protein = a.health.includes('kidney') ? built.protein : Math.max(built.protein, Math.round((ref * 1.6) / 5) * 5)
   return { calories, protein }

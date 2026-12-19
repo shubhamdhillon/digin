@@ -13,10 +13,9 @@ import {
 import { checkPlan, headline } from '../onboarding/planCheck'
 import { bmr, burnOf } from '../onboarding/plan'
 import PlanCheck from '../components/PlanCheck'
-import flag from '../assets/welcome/flag.webp'
-import { finishOf, type Finish } from '../onboarding/finish'
+import { CalendarSheet, FinishLines } from '../today/kit'
+import { finishOf, paceOptions, paceTiles, pickedPace } from '../onboarding/finish'
 import { todayKey } from '../today/log'
-import type { Pace } from '../onboarding/answers'
 
 /* The waist drawing (src/assets/setup/waist.webp). Read this way so the build still works before the file is added. */
 const waistArt = Object.values(import.meta.glob<string>('../assets/setup/waist.webp', { eager: true, import: 'default' }))[0]
@@ -106,29 +105,37 @@ function BurnReveal({ calories, from }: { calories: number; from: number }) {
   )
 }
 
-/** The promise, laid out like the burn screen: the flag, then three centred lines. children: the pace control. */
-function FinishReveal({ f, children }: { f: Finish; children?: ReactNode }) {
+/** The finish date as one row: the date in full, or "Pick a date", with the calendar on the right. A tap opens the
+    calendar sheet over everything; only its Done changes the date. */
+function DateRow({ value, onPick }: { value?: string; onPick: (key: string) => void }) {
+  const [open, setOpen] = useState(false)
   return (
-    <div className="burn-reveal finish">
-      <img className="finish__flag" src={flag} alt="" />
-      <p className="finish__lead">{f.lead}</p>
-      <h1 className="finish__big">{f.big}</h1>
-      {f.sub && <p className="finish__sub">{f.sub}</p>}
-      {children}
-    </div>
+    <>
+      <button type="button" className="date-row date-row--tap" onClick={() => setOpen(true)}>
+        <span className={value ? '' : 'date-row__empty'}>
+          {value ? new Date(`${value}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Pick a date'}
+        </span>
+        <I name="calendar-check" />
+      </button>
+      {open && <CalendarSheet value={value} today={todayKey()} onClose={d => { setOpen(false); if (d && d !== value) onPick(d) }} />}
+    </>
   )
 }
 
-/** Three paces, each with its finish. Only the date moves; the kilos stay. */
-function PacePick({ f, pace, onPick }: { f: Finish; pace: Pace; onPick: (p: Pace) => void }) {
-  if (!f.paces) return null
+/** The pace step: the promise up top, the paces as tiles at the bottom, just above Continue. Each tile is the pace's name
+    over what it changes. A tap changes the plan's calories, and the lines with them, straight away. */
+function PaceStep({ a, set }: { a: Answers; set: (p: Partial<Answers>) => void }) {
+  const today = todayKey()
+  const picked = pickedPace(a)
+  const f = finishOf(a, today, picked)
+  if (!f) return null
   return (
-    <div className="pace-pick">
-      <p className="pace-pick__label">Choose your pace</p>
-      <div className="segmented pace-pick__row" role="group" aria-label="Choose your pace">
-        {f.paces.map(p => (
-          <button key={p.pace} type="button" aria-pressed={pace === p.pace} onClick={() => onPick(p.pace)}>
-            <b>{p.name}</b><span>{p.when}</span>
+    <div className="pace-step">
+      <FinishLines f={{ ...f, why: '' }} pace />
+      <div className="pace-tiles" role="group" aria-label="Choose your pace">
+        {paceTiles(a, today).map(t => (
+          <button key={t.pace} type="button" className="option-row pace-tile" aria-pressed={picked === t.pace} onClick={() => set({ pace: t.pace })}>
+            <b>{t.name}</b><span>{t.text}</span>
           </button>
         ))}
       </div>
@@ -173,21 +180,7 @@ const STEPS: Step[] = [
           selected={one(a.dateMode)}
           onPick={v => set({ dateMode: v })}
         />
-        {a.dateMode === 'fixed' && (
-          // iPhones draw an empty date box as a blank bar, so we draw our own and lay the real one invisibly on top
-          <label className="date-pick date-pick--under">
-            <span className={a.byDate ? '' : 'date-pick__empty'}>
-              {a.byDate ? new Date(`${a.byDate}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Pick a date'}
-            </span>
-            <I name="calendar-check" />
-            <input
-              type="date" aria-label="Your finish date"
-              min={new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10)}
-              value={a.byDate ?? ''}
-              onChange={e => set({ byDate: e.target.value || undefined })}
-            />
-          </label>
-        )}
+        {a.dateMode === 'fixed' && <DateRow value={a.byDate} onPick={d => set({ byDate: d })} />}
       </>
     ),
   },
@@ -429,16 +422,13 @@ const STEPS: Step[] = [
     ),
   },
   {
-    // Losing fat with the app picking the date, on a plan the app makes: the pace sets the plan's calories,
-    // so it's chosen here, before the plan is made. Only the date moves with it; the kilos stay.
+    // On a plan the app makes, the pace sets the plan's calories, so it's chosen here, before the plan is made.
+    // Only when at least two paces really set different calories (none for Stay fit or the no-cut health answers).
     id: 'pace', section: 3, result: true,
-    when: a => a.planSource === 'make' && a.goal === 'lose' && a.dateMode === 'pick',
+    when: a => paceOptions(a).length >= 2,
     title: () => 'Choose your pace',
     ready: () => true,
-    body: (a, set) => {
-      const f = finishOf(a, todayKey())
-      return f ? <FinishReveal f={f}><PacePick f={f} pace={a.pace ?? 'steady'} onPick={p => set({ pace: p })} /></FinishReveal> : null
-    },
+    body: (a, set) => <PaceStep a={a} set={set} />,
   },
   {
     id: 'making', section: 3, auto: true, when: a => a.planSource === 'make',
@@ -481,15 +471,15 @@ const STEPS: Step[] = [
     when: a => !!a.goal && a.goal !== 'steady' && a.goal !== 'better',
     title: () => 'Your finish',
     ready: () => true,
-    body: a => { const f = finishOf(a, todayKey()); return f ? <FinishReveal f={f} /> : null },
+    body: a => { const f = finishOf(a, todayKey()); return f ? <FinishLines f={f} /> : null },
   },
 ]
 
 /** One setup question (title, help line, and its options), so the You page asks it again in a sheet exactly as setup does */
 // eslint-disable-next-line react/only-export-components
-export function setupQuestion(id: string): Pick<Step, 'title' | 'help' | 'body'> | null {
+export function setupQuestion(id: string): Pick<Step, 'title' | 'help' | 'body' | 'ready'> | null {
   const s = STEPS.find(x => x.id === id)
-  return s ? { title: s.title, help: s.help, body: s.body } : null
+  return s ? { title: s.title, help: s.help, body: s.body, ready: s.ready } : null
 }
 
 const FURTHEST = 'disc.setup.furthest'

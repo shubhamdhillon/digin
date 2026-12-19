@@ -86,7 +86,7 @@ Styles live in `src/styles/`, in cascade layers: reset → tokens → base → c
 | `--brand` | The logo's lime, nothing else |
 | `--icon-1` … `--icon-5`, `--icon` | Answer icons, one colour each, in that order |
 
-**Non-colour tokens** (in `primitives.css`, no semantic layer): type `--size-12` … `--size-60`, `--weight-regular` (400) … `--weight-black` (900), spacing `--space-1` (4px) … `--space-8` (32px), `--radius-sm/md/lg/pill`, `--lip-sm/md/lg`, motion `--ease-*` and `--dur-*`. Use these directly.
+**Non-colour tokens** (in `primitives.css`, no semantic layer): type `--size-12` … `--size-76`, `--weight-regular` (400) … `--weight-black` (900), spacing `--space-1` (4px) … `--space-8` (32px), `--radius-sm/md/lg/pill`, `--lip-sm/md/lg`, motion `--ease-*` and `--dur-*`. Use these directly.
 
 ### Rules
 

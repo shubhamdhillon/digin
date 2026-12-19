@@ -92,6 +92,7 @@
     --size-40: 2.5rem;
     --size-52: 3.25rem;
     --size-60: 3.75rem;
+    --size-76: 4.75rem;   /* the pace step's number */
 
     /* Space (4px steps) */
     --space-1: 4px;

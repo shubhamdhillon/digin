@@ -3,11 +3,110 @@
   - SheetHeader: icon, title, and the number on the right (or "Calculating"), with a quiet line under it.
   - FoodRow and RemovedRow: rows straight on the sheet, with the dot, cross or arrow, spinner, number or mark.
   - TypingBar: the one field, on top of the keyboard, with outlined suggestion chips and a note line above it.
+  - FinishLines: the finish promise, the same in setup and on the You page.
   - MainButton and QuietLink: one filled button per sheet; every other choice is a quiet text link.
   The behaviour behind them (useOnline, useTapAway, useRemoved, withRemoved) is in kitHooks.tsx.
   Styles in styles/components/kit.css.
 */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import flag from '../assets/welcome/flag.webp'
+import type { Finish } from '../onboarding/finish'
+import { Sheet } from './Sheet'
+import { canPick, closedWith, monthGrid, openMonth, showBack, showForward, stepMonth, type Month } from './calendar'
+
+/* ---------- The calendar ---------- */
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+const arrow = (d: string) => svg(<path d={d} />, 18)
+
+/** A month to pick a day from: round arrows either side of the month and year, the weekday letters, then the days,
+    weeks starting on Monday. Days less than 28 days from today are dimmed and can't be tapped (rules in calendar.ts).
+    The arrows hide on the first and last months that can be shown. */
+export function Calendar({ month, picked, today, onMonth, onPick }: {
+  month: Month; picked?: string; today: string; onMonth: (m: Month) => void; onPick: (key: string) => void
+}) {
+  return (
+    <div className="kit-cal">
+      <div className="kit-cal__head">
+        <button type="button" className="kit-cal__arrow" aria-label="Last month" hidden={!showBack(month, today)} onClick={() => onMonth(stepMonth(month, -1))}>{arrow('M15 5l-7 7 7 7')}</button>
+        <b className="kit-cal__month" aria-live="polite">{MONTH_NAMES[month.m - 1]} {month.y}</b>
+        <button type="button" className="kit-cal__arrow" aria-label="Next month" hidden={!showForward(month, today)} onClick={() => onMonth(stepMonth(month, 1))}>{arrow('M9 5l7 7-7 7')}</button>
+      </div>
+      <div className="kit-cal__grid" role="grid" aria-label={`${MONTH_NAMES[month.m - 1]} ${month.y}`}>
+        {WEEKDAY_LETTERS.map((l, i) => <span key={`w${i}`} className="kit-cal__weekday" aria-hidden="true">{l}</span>)}
+        {monthGrid(month).map((key, i) => key === null
+          ? <span key={`b${i}`} />
+          : (
+            <button key={key} type="button" className="kit-cal__day" disabled={!canPick(key, today)} aria-pressed={key === picked}
+              aria-label={new Date(`${key}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+              onClick={() => onPick(key)}>
+              {Number(key.slice(8))}
+            </button>
+          ))}
+      </div>
+    </div>
+  )
+}
+
+/** "Pick your date": the calendar in a sheet. It keeps its own pick until Done saves it; closing any other way
+    (swiping down, tapping outside) changes nothing. Floats over whatever opened it, another sheet included. */
+export function CalendarSheet({ value, today, onClose }: {
+  value?: string; today: string; onClose: (picked: string | undefined) => void
+}) {
+  const [draft, setDraft] = useState(value && canPick(value, today) ? value : undefined)
+  const [month, setMonth] = useState(() => openMonth(value, today))
+  return (
+    <Sheet float label="Pick your date" onClose={() => onClose(closedWith(value, draft, 'close'))}>
+      <SheetHeader title="Pick your date" />
+      <Calendar month={month} picked={draft} today={today} onMonth={setMonth} onPick={setDraft} />
+      <MainButton disabled={!draft} onClick={() => onClose(closedWith(value, draft, 'done'))}>Done</MainButton>
+    </Sheet>
+  )
+}
+
+/* ---------- The finish ---------- */
+
+/** Keeps a big line on one line: at its full size when it fits, otherwise shrunk to fit, never under 52px (--size-52).
+    The whole line shrinks together, so every word stays the same size. Fits again when the width or the font changes. */
+function useFitLine(ref: RefObject<HTMLElement | null>, text: string) {
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const fit = () => {
+      el.style.fontSize = ''
+      if (el.scrollWidth <= el.clientWidth) return
+      const full = parseFloat(getComputedStyle(el).fontSize)
+      const min = Math.min(full, 3.25 * parseFloat(getComputedStyle(document.documentElement).fontSize))   // --size-52 is 3.25rem
+      el.style.fontSize = `${Math.max(min, Math.floor(full * (el.clientWidth / el.scrollWidth) * 2) / 2)}px`
+    }
+    fit()
+    const watch = new ResizeObserver(fit)
+    if (el.parentElement) watch.observe(el.parentElement)
+    let live = true
+    void document.fonts?.ready.then(() => { if (live) fit() })
+    return () => { live = false; watch.disconnect() }
+  }, [ref, text])
+}
+
+/** The finish promise: the flag, then three centred lines (the third left out when empty), and the why line in the
+    faintest colour. One piece for setup's finish and pace steps and the You page's "Your new finish" sheet.
+    small: the smaller flag, for a sheet. pace: the pace step's tighter layout (small flag, bigger number, no why line).
+    children: under the lines. */
+export function FinishLines({ f, small = false, pace = false, children }: { f: Finish; small?: boolean; pace?: boolean; children?: ReactNode }) {
+  const big = useRef<HTMLParagraphElement>(null)
+  useFitLine(big, f.big)
+  return (
+    <div className={`finish${small ? ' finish--small' : ''}${pace ? ' finish--pace' : ''}`}>
+      <img className="finish__flag" src={flag} alt="" />
+      <p className="finish__lead">{f.lead}</p>
+      <p className="finish__big" ref={big}>{f.big}</p>
+      {f.sub && <p className="finish__sub">{f.sub}</p>}
+      {f.why && !pace && <p className="finish__why">{f.why}</p>}
+      {children}
+    </div>
+  )
+}
 
 /* ---------- Header ---------- */
 

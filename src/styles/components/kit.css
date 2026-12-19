@@ -171,4 +171,35 @@
     font: inherit; font-size: max(16px, var(--size-52)); caret-color: var(--action); outline: none;
     border-bottom: 2px solid var(--action);
   }
+
+  /* FinishLines: the flag, then three centred lines, and the why line. Regular and bold weights only. */
+  .finish { display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 40px; }
+  .finish__flag { width: 132px; height: 132px; object-fit: contain; margin-bottom: 24px; animation: flame-in .5s cubic-bezier(.3, 1.5, .5, 1) both; }
+  .finish__lead, .finish__sub { color: var(--text-muted); font-size: var(--size-17); font-weight: var(--weight-regular); }
+  /* One line, always: too wide at full size, it shrinks to fit (useFitLine in kit.tsx) */
+  .finish__big { align-self: stretch; margin: 6px 0 4px; font-size: var(--size-52); font-weight: var(--weight-bold); line-height: 1.05; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; }
+  .finish__why { margin-top: var(--space-4); color: var(--hint); font-size: var(--size-14); font-weight: var(--weight-regular); }
+  .finish--small { padding: var(--space-2) 0 var(--space-6); }
+  .finish--small .finish__flag { width: 88px; height: 88px; margin-bottom: var(--space-4); }
+  /* The pace step: a 64px flag, and the number big and extra-bold with its lines close above and below */
+  .finish--pace { padding: 0; }
+  .finish--pace .finish__flag { width: 64px; height: 64px; margin-bottom: var(--space-4); }
+  .finish--pace .finish__big { margin: 0; font-size: var(--size-76); font-weight: var(--weight-heavy); line-height: 1; }
+  @media (prefers-reduced-motion: reduce) { .finish__flag { animation: none; } }
+
+  /* Calendar: round arrows either side of the month, weekday letters, then the days (each at least 38px) */
+  .kit-cal { margin-bottom: var(--space-5); }
+  .kit-cal__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
+  .kit-cal__month { color: var(--text); font-size: var(--size-17); font-weight: var(--weight-bold); }
+  .kit-cal__arrow { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--second-fill); color: var(--label); }
+  /* A hidden arrow keeps its place, so the month never moves */
+  .kit-cal__arrow[hidden] { display: grid; visibility: hidden; }
+  .kit-cal__grid { display: grid; grid-template-columns: repeat(7, minmax(38px, 1fr)); row-gap: var(--space-1); justify-items: center; }
+  .kit-cal__weekday { color: var(--hint); font-size: var(--size-13); font-weight: var(--weight-bold); padding-bottom: var(--space-2); }
+  .kit-cal__day {
+    width: 38px; height: 38px; border-radius: 50%;
+    color: var(--text); font-size: var(--size-15); font-weight: var(--weight-semibold);
+  }
+  .kit-cal__day:disabled { color: var(--hint); }
+  .kit-cal__day[aria-pressed="true"] { background: var(--choice-fill); color: var(--on-choice); font-weight: var(--weight-bold); }
 }
